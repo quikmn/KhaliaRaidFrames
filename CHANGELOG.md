@@ -1,6 +1,7 @@
 # Khalia Raid Frames
 
 ## v0.12.1 (2026-12-25)
+- Lighter in a raid: what another player's spell costs is asked from the game once, not at every one of their casts (your own casts are still asked every time).
 - New first page, "Now", in the settings and on Khalia's page in /edb: the layout in use, your group and profile, and the three layouts drawn small with the frame sizes and arrangement they have now.
 - Khalia's page in /edb says the layout in use under its name ("Party of 5: Party, 116 x 48, players in columns"), has every page as a tab (Hover-casting and Profiles were missing) and a "Preview frames" button at the top.
 - Aura filters: the page starts with the box to add a spell; "Pick from my target" sits right under it. What Always show and Never show do is in the buttons' tooltips, and the note about debuffs is under the lists.

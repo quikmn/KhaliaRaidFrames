@@ -1870,6 +1870,21 @@ step("5Sr bar: only in combat (shows when a fight starts, fades out after; full 
 	Settle()
 end)
 
+step("5-second rule: the cost of another player's spell is asked once, your own every time", function()
+	local FS = ns.FiveSecond
+	local get, asked = C_Spell.GetSpellPowerCost, 0
+	C_Spell.GetSpellPowerCost = function(id) asked = asked + 1; return { { type = 0, cost = 40 } } end
+	FS.costKnown[31337] = nil
+	Cast("raid2", 31337); Cast("raid3", 31337); Cast("raid2", 31337)
+	check(asked == 1, "asked " .. asked .. " times for three casts of the others")
+	check(FS.costKnown[31337] == true, "the answer is kept")
+	asked = 0
+	Cast("player", 31337); Cast("player", 31337)
+	check(asked == 2, "asked " .. asked .. " times for two casts of your own")
+	C_Spell.GetSpellPowerCost = get
+	FS.costKnown[31337] = nil
+end)
+
 step("5Sr bar: spends seen in combat (secret spell ID, secret cost, other unit names, secret power type)", function()
 	local FW, FS = ns.FiveSecondWidget, ns.FiveSecond
 	local f = FW.frame

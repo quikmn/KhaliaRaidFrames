@@ -67,8 +67,15 @@ end
 FS.costKnown = {}
 
 -- true when the spell costs mana; false for free spells and anything unreadable that was never read before.
-function FS.SpellCostsMana(spellID)
+-- kept: the answer read earlier is good enough. That is so for the casts of other players (a raid sends twenty a
+-- second, and every question to the game makes a table); your own casts are always asked again, so a free cast
+-- from a proc does not start your five seconds.
+function FS.SpellCostsMana(spellID, kept)
 	if issecret(spellID) or type(spellID) ~= "number" or FS.IGNORE[spellID] then return false end
+	if kept then
+		local known = FS.costKnown[spellID]
+		if known ~= nil then return known end
+	end
 	local ok, mana = pcall(CostsMana, spellID)
 	if ok and mana ~= nil then
 		FS.costKnown[spellID] = mana
@@ -177,7 +184,7 @@ function FS:OnCast(unit, spellID, castGUID)
 	if not ring and not GroupUnit(unit) then return end
 	if not C.enabled and not ring then return end
 	if issecret(spellID) or type(spellID) ~= "number" then spellID = FS.SpellFromCast(castGUID) end
-	if not FS.SpellCostsMana(spellID) then return end
+	if not FS.SpellCostsMana(spellID, not IsMe(unit)) then return end
 	if ring then FS.Widget:OnSpend(GetTime()) end
 	if not C.enabled or not GroupUnit(unit) then return end
 	local guid = GUIDOf(unit)
