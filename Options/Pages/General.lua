@@ -41,8 +41,8 @@ local function NowPreview(s)
 	end
 	function f:Refresh()
 		local inUse = groupNow()
-		-- the widest arrangement decides the scale: all three fit side by side
-		local total, sizes = 0, {}
+		-- how many frame steps each arrangement is wide and high
+		local span = {}
 		for bi, b in ipairs(blocks) do
 			local L = ns.db.layouts[b.key]
 			local mx, my = 0, 0
@@ -51,13 +51,31 @@ local function NowPreview(s)
 				if x > mx then mx = x end
 				if y > my then my = y end
 			end
-			sizes[bi] = { (mx + 1) * (L.width + L.spacing), (my + 1) * (L.height + L.spacing) }
-			total = total + sizes[bi][1]
+			span[bi] = { mx + 1, my + 1 }
 		end
-		local k = math.min(0.8, ((s.width or 420) - 120) / math.max(1, total))
+		-- one scale for all three, the largest at which they fit side by side; whole pixels per frame, so every
+		-- frame of a layout is drawn the same size
+		local MIN, GAP = 104, 20 -- a block is never narrower than its title
+		local avail = (s.width or 420) - 48
+		local k, step = 0.8, {}
+		for _ = 1, 24 do
+			local total, atMin = 0, true
+			for bi, b in ipairs(blocks) do
+				local L = ns.db.layouts[b.key]
+				local sx = math.max(3, math.floor((L.width + L.spacing) * k))
+				local sy = math.max(3, math.floor((L.height + L.spacing) * k))
+				step[bi] = step[bi] or {}
+				step[bi][1], step[bi][2] = sx, sy
+				if span[bi][1] * sx > MIN then atMin = false end
+				total = total + math.max(span[bi][1] * sx, MIN) + (bi > 1 and GAP or 0)
+			end
+			if total <= avail or atMin then break end
+			k = k * 0.9
+		end
 		local x0, tallest = 0, 0
 		for bi, b in ipairs(blocks) do
 			local L = ns.db.layouts[b.key]
+			local sx, sy = step[bi][1], step[bi][2]
 			b.title:ClearAllPoints()
 			b.title:SetPoint("TOPLEFT", x0, 0)
 			b.title:SetText(b.name .. "  " .. L.width .. " x " .. L.height .. (b.key == inUse and "  |cffffd100in use|r" or ""))
@@ -66,12 +84,12 @@ local function NowPreview(s)
 				local x, y = cellOf(L, i)
 				local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[order[(i % math.max(1, #order)) + 1]]
 				t:ClearAllPoints()
-				t:SetPoint("TOPLEFT", x0 + x * (L.width + L.spacing) * k, -18 - y * (L.height + L.spacing) * k)
-				t:SetSize(math.max(2, L.width * k), math.max(2, L.height * k))
+				t:SetPoint("TOPLEFT", x0 + math.floor(x * sx), -18 - math.floor(y * sy))
+				t:SetSize(math.max(2, sx - 1), math.max(2, sy - 1))
 				t:SetColorTexture(c and c.r or 0.18, c and c.g or 0.8, c and c.b or 0.44, b.key == inUse and 0.9 or 0.45)
 			end
-			x0 = x0 + math.max(sizes[bi][1] * k, 110) + 24
-			if sizes[bi][2] * k > tallest then tallest = sizes[bi][2] * k end
+			x0 = x0 + math.max(span[bi][1] * sx, MIN) + GAP
+			if span[bi][2] * sy > tallest then tallest = span[bi][2] * sy end
 		end
 		f.wanted = math.ceil(tallest + 24)
 	end
