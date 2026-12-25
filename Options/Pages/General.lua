@@ -54,7 +54,7 @@ local function NowPreview(s)
 			sizes[bi] = { (mx + 1) * (L.width + L.spacing), (my + 1) * (L.height + L.spacing) }
 			total = total + sizes[bi][1]
 		end
-		local k = math.min(0.5, ((s.width or 420) - 60) / math.max(1, total))
+		local k = math.min(0.8, ((s.width or 420) - 120) / math.max(1, total))
 		local x0, tallest = 0, 0
 		for bi, b in ipairs(blocks) do
 			local L = ns.db.layouts[b.key]
@@ -83,12 +83,7 @@ O:RegisterPage("now", "Now", "eye", function(s)
 	W.Header(s, "Now", "The layout in use, and the three layouts as they are set.")
 	if EUI.Row then
 		EUI.Row(s, { icon = "grid", text = "Layout in use", onClick = function() O:Open("layout") end,
-			value = function()
-				local key = groupNow()
-				local L = ns.db.layouts[key]
-				for _, e in ipairs(LAYOUTS) do if e[1] == key then key = e[2] end end
-				return ("%s, %d x %d, %s"):format(key, L.width, L.height, L.orientation == "HORIZONTAL" and "players in rows" or "players in columns")
-			end })
+			value = function() return O.NowLine() end })
 		EUI.Row(s, { icon = "user", text = "Group", value = function() local _, g = groupNow() return g end })
 		EUI.Row(s, { icon = "user", text = "Profile", onClick = function() O:Open("profiles") end,
 			value = function() return tostring(ns.Database:ActiveName() or "Default") end })
@@ -101,6 +96,43 @@ O:RegisterPage("now", "Now", "eye", function(s)
 		{ label = ns.Mover:IsUnlocked() and "Lock" or "Unlock to move", width = 150, onClick = function() ns.Mover:Toggle(); O:RebuildPage("now") end },
 	})
 end)
+
+-- Khalia's page in /edb: every page as a tab (the page made from the window alone stops at six), with the layout in
+-- use as the status line.
+local function nowLine()
+	local key = groupNow()
+	local L = ns.db.layouts[key]
+	for _, e in ipairs(LAYOUTS) do if e[1] == key then key = e[2] end end
+	return ("%s, %d x %d, %s"):format(key, L.width, L.height, L.orientation == "HORIZONTAL" and "players in rows" or "players in columns")
+end
+O.NowLine = nowLine
+function O.HomePage()
+	local function row(id, label, icon, desc) return { label = label, icon = icon, desc = desc, onClick = function() O:Open(id) end } end
+	return {
+		addon = ADDON,
+		status = function()
+			if not (ns.db and ns.db.general and ns.db.layouts) then return nil end
+			if not ns.db.general.enabled then return "Frames off" end
+			local _, group = groupNow()
+			return group .. ": " .. nowLine()
+		end,
+		rows = {
+			row("now", "Now", "eye", "The layout in use, your group and profile."),
+			row("general", "General", "gear", "The basics: on or off, range, tanks."),
+			row("layout", "Layout", "grid", "Size and arrangement for party, raid and large raid."),
+			row("appearance", "Appearance", nil, "Colours, bars, names and the 5-second rule."),
+			row("auras", "Auras", nil, "Buffs, debuffs, indicators and dispels."),
+			row("aurafilters", "Aura filters", nil, "Buffs and debuffs that always or never show."),
+			row("clickcast", "Click-casting", nil, "Spells on mouse clicks on a frame."),
+			row("hovercast", "Hover-casting", nil, "Spells on keys while the mouse is over a frame."),
+			row("profiles", "Profiles", "user", "Switch, copy and share your setup."),
+		},
+		primary = { label = "Preview frames", onClick = function() ns.TestMode:Toggle() end },
+		open = function() O:Open() end,
+		settings = function() O:Open("general") end,
+	}
+end
+if EUI.RegisterHomePage then EUI.RegisterHomePage(O.HomePage()) end
 
 O:RegisterPage("general", "General", nil, function(s)
 	W.Header(s, "General", "The basics, saved in the active profile.")

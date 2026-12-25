@@ -2340,6 +2340,17 @@ step("Now: the first page; the layout in use follows the group, the small previe
 	O:Open("now")
 	check(ns.app.current == "now", "the page opens")
 	ns.app:Close()
+	-- the page in /edb: every page of the window is a tab, and the status line says the layout in numbers
+	local page = LibStub("EverlookUI-1").homePages[ADDON]
+	check(page, "no home page registered")
+	local labels = {}
+	for _, r in ipairs(page.rows) do labels[#labels + 1] = r.label end
+	check(table.concat(labels, ",") == "Now,General,Layout,Appearance,Auras,Aura filters,Click-casting,Hover-casting,Profiles", "tabs: " .. table.concat(labels, ","))
+	local _, group = O.GroupNow()
+	check(tostring(page.status()):find("^" .. group .. ": %a[%a ]*, %d+ x %d+, players in "), "status: " .. tostring(page.status()))
+	page.rows[7].onClick()
+	check(ns.app.current == "clickcast", "the Click-casting tab opens " .. tostring(ns.app.current))
+	ns.app:Close()
 end)
 
 step("logout strips defaults", function()
