@@ -1,6 +1,106 @@
 local ADDON, ns = ...
-local W, O = ns.Widgets, ns.Options
+local W, O, T = ns.Widgets, ns.Options, ns.Theme
 local Bind = O.Bind
+
+-- Now: the layout in use, the profile and the group, and the three layouts drawn small with the frame sizes and the
+-- arrangement they have right now. The first page, here and in /edb. Drawn when the page opens; nothing runs by itself.
+local EUI = LibStub("EverlookUI-1")
+local LAYOUTS = { { "party", "Party", 5 }, { "raid", "Raid", 20 }, { "raid40", "Large raid", 40 } }
+local function groupNow()
+	local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+	if type(n) ~= "number" then n = 0 end
+	if IsInRaid and IsInRaid() then
+		local g = ns.db.general
+		return (g.largeRaidLayout and n > (g.largeRaidThreshold or 25)) and "raid40" or "raid", "Raid of " .. n
+	end
+	if n > 0 then return "party", "Party of " .. n end
+	return "party", "Solo"
+end
+O.GroupNow = groupNow
+
+-- where frame i (from 0) of n sits, in frame steps: groups of five (or unitsPerColumn in one block) side by side
+-- when players stack in columns, under each other when they run in rows
+local function cellOf(L, i)
+	local per = (L.mode == "combined") and math.max(1, L.unitsPerColumn or 5) or 5
+	local wrap = (L.mode == "groups") and math.max(1, L.groupsPerLine or 8) or 99
+	local line, pos = math.floor(i / per), i % per
+	local block, inLine = math.floor(line / wrap), line % wrap
+	if L.orientation == "HORIZONTAL" then return pos + block * (per + 0.5), inLine end
+	return inLine, pos + block * (per + 0.5)
+end
+O.CellOf = cellOf
+
+local function NowPreview(s)
+	local f = CreateFrame("Frame")
+	local order = CLASS_SORT_ORDER or {}
+	local blocks, tex = {}, {}
+	for bi, e in ipairs(LAYOUTS) do
+		local b = { key = e[1], name = e[2], n = e[3], title = W.Text(f, 11, T.muted), cells = {} }
+		for i = 1, e[3] do b.cells[i] = f:CreateTexture(nil, "ARTWORK") end
+		blocks[bi] = b
+	end
+	function f:Refresh()
+		local inUse = groupNow()
+		-- the widest arrangement decides the scale: all three fit side by side
+		local total, sizes = 0, {}
+		for bi, b in ipairs(blocks) do
+			local L = ns.db.layouts[b.key]
+			local mx, my = 0, 0
+			for i = 0, b.n - 1 do
+				local x, y = cellOf(L, i)
+				if x > mx then mx = x end
+				if y > my then my = y end
+			end
+			sizes[bi] = { (mx + 1) * (L.width + L.spacing), (my + 1) * (L.height + L.spacing) }
+			total = total + sizes[bi][1]
+		end
+		local k = math.min(0.5, ((s.width or 420) - 60) / math.max(1, total))
+		local x0, tallest = 0, 0
+		for bi, b in ipairs(blocks) do
+			local L = ns.db.layouts[b.key]
+			b.title:ClearAllPoints()
+			b.title:SetPoint("TOPLEFT", x0, 0)
+			b.title:SetText(b.name .. "  " .. L.width .. " x " .. L.height .. (b.key == inUse and "  |cffffd100in use|r" or ""))
+			for i = 0, b.n - 1 do
+				local t = b.cells[i + 1]
+				local x, y = cellOf(L, i)
+				local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[order[(i % math.max(1, #order)) + 1]]
+				t:ClearAllPoints()
+				t:SetPoint("TOPLEFT", x0 + x * (L.width + L.spacing) * k, -18 - y * (L.height + L.spacing) * k)
+				t:SetSize(math.max(2, L.width * k), math.max(2, L.height * k))
+				t:SetColorTexture(c and c.r or 0.18, c and c.g or 0.8, c and c.b or 0.44, b.key == inUse and 0.9 or 0.45)
+			end
+			x0 = x0 + math.max(sizes[bi][1] * k, 110) + 24
+			if sizes[bi][2] * k > tallest then tallest = sizes[bi][2] * k end
+		end
+		f.wanted = math.ceil(tallest + 24)
+	end
+	f:Refresh()
+	return s:Add(f, f.wanted or 140, 8)
+end
+
+O:RegisterPage("now", "Now", "eye", function(s)
+	W.Header(s, "Now", "The layout in use, and the three layouts as they are set.")
+	if EUI.Row then
+		EUI.Row(s, { icon = "grid", text = "Layout in use", onClick = function() O:Open("layout") end,
+			value = function()
+				local key = groupNow()
+				local L = ns.db.layouts[key]
+				for _, e in ipairs(LAYOUTS) do if e[1] == key then key = e[2] end end
+				return ("%s, %d x %d, %s"):format(key, L.width, L.height, L.orientation == "HORIZONTAL" and "players in rows" or "players in columns")
+			end })
+		EUI.Row(s, { icon = "user", text = "Group", value = function() local _, g = groupNow() return g end })
+		EUI.Row(s, { icon = "user", text = "Profile", onClick = function() O:Open("profiles") end,
+			value = function() return tostring(ns.Database:ActiveName() or "Default") end })
+		EUI.Row(s, { icon = "eye", text = "Frames", onClick = function() O:Open("general") end,
+			value = function() return ns.db.general.enabled and (ns.Mover:IsUnlocked() and "On, unlocked" or "On") or "Off" end })
+	end
+	NowPreview(s)
+	W.ButtonRow(s, { search = false,
+		{ label = "Preview frames", width = 150, onClick = function() ns.TestMode:Toggle() end },
+		{ label = ns.Mover:IsUnlocked() and "Lock" or "Unlock to move", width = 150, onClick = function() ns.Mover:Toggle(); O:RebuildPage("now") end },
+	})
+end)
 
 O:RegisterPage("general", "General", nil, function(s)
 	W.Header(s, "General", "The basics, saved in the active profile.")

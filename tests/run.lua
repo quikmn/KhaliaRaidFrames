@@ -1340,7 +1340,7 @@ step("AI help: /khalia ai lists the window's settings by page, per layout, and n
 		"- layouts.raid.mode: Raid style (Raid). Choice: groups = One column per raid group; combined = All players in one grid.",
 		"- layouts.party.showSolo:",
 		"- general.hoverCastSelf: New keys cast on me when nobody else fits. On/off. Now: on. Default: on.",
-		"- appearance.backgroundColor: Background color. Colour: hex rrggbb, or r g b a",
+		"- appearance.backgroundColor: Background colour. Colour: hex rrggbb, or r g b a",
 		"- general.hideBlizzard:",
 		"- auras.raidbuffs.which:",
 		"MORE ABOUT KHALIA RAID FRAMES",
@@ -1667,7 +1667,7 @@ step("5-second rule: who it shows for, settings, chat and search", function()
 	end
 	local labels = {}
 	for _, r in ipairs(O:Search("5sr")) do labels[r.entry.info.label] = true end
-	for _, l in ipairs({ "Show the 5-second rule", "Show it for", "Seconds left as a number", "Countdown color", "Mana coming back color" }) do
+	for _, l in ipairs({ "Show the 5-second rule", "Show it for", "Seconds left as a number", "Countdown colour", "Mana coming back colour" }) do
 		check(labels[l], "search '5sr' misses " .. l)
 	end
 	O:StopSearch()
@@ -2045,7 +2045,7 @@ step("5Sr bar: chat, help, settings button and search", function()
 	local labels = {}
 	for _, r in ipairs(O:Search("5sr")) do labels[r.entry.info.label] = true end
 	for _, l in ipairs({ "Show the 5Sr bar", "Only in combat", "Bar width", "Bar height", "Show mp5 beside the bar",
-		"Counting up color", "Mana coming back color (bright)" }) do
+		"Counting up colour", "Mana coming back colour (bright)" }) do
 		check(labels[l], "search '5sr' misses " .. l)
 	end
 	for l in pairs(labels) do check(not l:lower():find("ring", 1, true), "a ring setting is still there: " .. l) end
@@ -2320,6 +2320,26 @@ step("profile strings from before the rename still import", function()
 		check(type(profile) == "table" and payload.addon == "Lattice", "the string's tag changed: older versions couldn't read it")
 	end
 	check(ns.Buttons.TEXTURES.lattice == ns.Buttons.TEXTURES.khalia, "the old texture name isn't known")
+end)
+
+step("Now: the first page; the layout in use follows the group, the small previews follow the layout", function()
+	local O = ns.Options
+	check(ns.app.order[1] == "now", "the app's first page is " .. tostring(ns.app.order[1]))
+	local key, group = O.GroupNow()
+	check((key == "party" or key == "raid" or key == "raid40") and type(group) == "string", "GroupNow: " .. tostring(key) .. ", " .. tostring(group))
+	-- five to a group: columns side by side when players stack down, rows under each other when they run across
+	local L = { mode = "groups", groupsPerLine = 8, orientation = "VERTICAL" }
+	local x, y = O.CellOf(L, 7)
+	check(x == 1 and y == 2, "frame 8 in columns: " .. x .. ", " .. y)
+	L.orientation = "HORIZONTAL"
+	x, y = O.CellOf(L, 7)
+	check(x == 2 and y == 1, "frame 8 in rows: " .. x .. ", " .. y)
+	L = { mode = "combined", unitsPerColumn = 10, orientation = "VERTICAL" }
+	x, y = O.CellOf(L, 25)
+	check(x == 2 and y == 5, "frame 26, ten to a column: " .. x .. ", " .. y)
+	O:Open("now")
+	check(ns.app.current == "now", "the page opens")
+	ns.app:Close()
 end)
 
 step("logout strips defaults", function()

@@ -1,6 +1,9 @@
 # Khalia Raid Frames
 
 ## v0.12.1 (2026-12-25)
+- New first page, "Now", in the settings and on Khalia's page in /edb: the layout in use, your group and profile, and the three layouts drawn small with the frame sizes and arrangement they have now.
+- Aura filters: the page starts with the box to add a spell; "Pick from my target" sits right under it. What Always show and Never show do is in the buttons' tooltips, and the note about debuffs is under the lists.
+- Settings read "colour", as on the site. The search finds them by "color" too.
 - Settings window: the picture is behind the header of the first page, as in the other EverlookDB windows, so General starts with its settings. Names as in the other addons: "Unlock to move" / "Lock" (was "Unlock frames" / "Lock frames"), and "Reset this page" on Aura filters.
 - Lighter in a raid. A health change now reads each thing about the player once instead of up to four times, the 5-second strip only moves its line between checks, and the tank guess no longer makes new lists every time a buff changes. Nothing looks or works differently.
 
