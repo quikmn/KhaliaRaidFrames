@@ -25,16 +25,15 @@ local function ListSection(s, mode, title)
 end
 
 O:RegisterPage("aurafilters", "Aura filters", nil, function(s)
-	W.Header(s, "Aura filters", "Pick buffs and debuffs that always show, or never show, on your frames.",
+	W.Header(s, "Aura filters", "Buffs and debuffs that always show, or never show, on your frames.",
 		{ "filter", "whitelist", "blacklist", "always show", "never show", "hide" })
-	W.Note(s, "|cffffffffAlways show|r puts the aura first in the buff or debuff row, even when someone else cast it. |cffffffffNever show|r hides it everywhere: icons, the boss slot and the dispel highlight.")
-	W.Note(s, "Quick way: |cffffffffCtrl+Alt+Right-click|r a frame (out of combat) and pick one of that player's auras.")
-	W.Note(s, "Buffs always work. For debuffs on friendly players the game only lets addons pick out a few spells by ID (such as Recently Bandaged); other debuffs keep showing as usual.", T.muted)
 
-	-- Add by name or ID
+	-- Two rows, close together: add by name or ID; pick from a player, with the hint beside the button until there
+	-- is something to report. What each button does is in its tooltip.
+	local HINT = "or |cffffffffCtrl+Alt+Right-click|r a frame, out of combat"
 	local status
 	local row = CreateFrame("Frame")
-	local box = W.EditBox(row, 180, 26)
+	local box = W.EditBox(row, math.max(140, (s.width or 420) - 214), 26)
 	box:SetPoint("LEFT")
 	local function add(mode)
 		local ids = A:ResolveSpells(box:GetText())
@@ -47,28 +46,36 @@ O:RegisterPage("aurafilters", "Aura filters", nil, function(s)
 		box:SetText("")
 		Rebuild()
 	end
-	local show = W.Button(row, "Always show", function() add("show") end, 110, "accent")
+	local show = W.Button(row, "Always show", function() add("show") end, 100, "accent")
 	show:SetPoint("LEFT", box, "RIGHT", 8, 0)
-	local hide = W.Button(row, "Never show", function() add("hide") end, 110)
+	local hide = W.Button(row, "Never show", function() add("hide") end, 100)
 	hide:SetPoint("LEFT", show, "RIGHT", 6, 0)
-	box:SetScript("OnEnterPressed", function() add("hide") end)
-	W.Tooltip(box, "Spell name or ID", "A name you know picks up every rank. Several IDs can be separated by commas. Enter adds it to Never show.")
-	s:Add(row, 26, 6)
-	status = W.Note(s, " ")
-
-	-- Pick from a player
-	local pickStatus
-	W.AddButton(s, W.Button(nil, "Pick from my target", function()
+	local row2 = CreateFrame("Frame")
+	local pick = W.Button(row2, "Pick from my target", function()
 		local unit = UnitExists("target") and UnitCanAssist("player", "target") and "target" or "player"
 		local list, err = A:CurrentAuras(unit)
-		if not list then pickStatus.text:SetText("|cffef5d5d" .. err .. "|r") return end
-		if #list == 0 then pickStatus.text:SetText("No auras on " .. (unit == "player" and "you" or "your target") .. " right now.") return end
+		if not list then status.text:SetText("|cffef5d5d" .. err .. "|r") return end
+		if #list == 0 then status.text:SetText("No auras on " .. (unit == "player" and "you" or "your target") .. " right now.") return end
 		ns.UnitMenu:OpenAuras(unit)
-	end, 170))
-	pickStatus = W.Note(s, "Lists your target's auras, or your own when you have no friendly target.")
+	end, 150)
+	pick:SetPoint("LEFT")
+	local fs = W.Text(row2, (T.fontSmall or 11) + 1, T.muted)
+	fs:SetPoint("LEFT", pick, "RIGHT", 10, 0)
+	fs:SetPoint("RIGHT")
+	fs:SetJustifyH("LEFT")
+	fs:SetText(HINT)
+	status = { text = fs }
+	box:SetScript("OnEnterPressed", function() add("hide") end)
+	W.Tooltip(box, "Spell name or ID", "A name you know picks up every rank. Several IDs can be separated by commas. Enter adds it to Never show.")
+	W.Tooltip(show, "Always show", "Puts the aura first in the buff or debuff row, even when someone else cast it.")
+	W.Tooltip(hide, "Never show", "Hides it everywhere: icons, the boss slot and the dispel highlight.")
+	W.Tooltip(pick, "Pick from my target", "Lists your target's auras, or your own when you have no friendly target.")
+	s:Add(row, 26, 6)
+	s:Add(row2, 26, 6)
 
 	ListSection(s, "show", "Always show", nil)
 	ListSection(s, "hide", "Never show", nil)
+	W.Note(s, "Buffs always work. For debuffs on friendly players the game only lets addons pick out a few spells by ID (such as Recently Bandaged); other debuffs keep showing as usual.", T.muted)
 
 	-- Share
 	W.Header(s, "Share", "Plain text, one per line: |cffffffffshow 10060|r or |cffffffffhide Flurry|r. Lines starting with # are ignored.",
