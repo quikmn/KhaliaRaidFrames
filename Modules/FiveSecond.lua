@@ -104,8 +104,17 @@ function FS.SpellFromCast(castGUID)
 	return tonumber(castGUID:match("^Cast%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
 end
 
+-- Asked at every cast of every unit: each unit name is matched once and the answer kept. FS:OnCast has already
+-- turned away anything that isn't a readable string.
+local isGroupUnit = {}
 local function GroupUnit(unit)
-	return type(unit) == "string" and (unit == "player" or unit:match("^party%d+$") or unit:match("^raid%d+$")) and true or false
+	if type(unit) ~= "string" then return false end
+	local known = isGroupUnit[unit]
+	if known == nil then
+		known = (unit == "player" or unit:match("^party%d+$") or unit:match("^raid%d+$")) and true or false
+		isGroupUnit[unit] = known
+	end
+	return known
 end
 
 local function GUIDOf(unit)
@@ -159,11 +168,6 @@ function FS:Wants(unit)
 	return FS.HEALER_CLASSES[Plain(class, nil)] == true
 end
 
-local function ForGUID(guid, fn)
-	for _, btn in ipairs(ns.Buttons.all) do
-		if btn.fsrGUID == guid and btn.unit then fn(btn) end
-	end
-end
 
 -- Your own spends also go to the 5Sr bar (Modules/FiveSecondWidget.lua), which has its own on/off.
 function FS:OnCast(unit, spellID, castGUID)
@@ -179,13 +183,21 @@ function FS:OnCast(unit, spellID, castGUID)
 	local guid = GUIDOf(unit)
 	if not guid or not self:Wants(unit) then return end
 	FS.spent[guid] = GetTime()
-	ForGUID(guid, function(btn) FS:Update(btn) end)
+	local all = ns.Buttons.all
+	for i = 1, #all do
+		local btn = all[i]
+		if btn.fsrGUID == guid and btn.unit then FS:Update(btn) end
+	end
 end
 
 ------------------------------------------------------------------------
 -- Visuals
 ------------------------------------------------------------------------
+-- Called at every mana change of a player who is regenerating: the two colour objects are only made when the
+-- colour is another one than last time.
 local function SetGlowColor(tex, r, g, b)
+	if tex.glowR == r and tex.glowG == g and tex.glowB == b then return end
+	tex.glowR, tex.glowG, tex.glowB = r, g, b
 	local ok = tex.SetGradient and CreateColor and pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(r, g, b, 0.45), CreateColor(r, g, b, 0))
 	if not ok then tex:SetVertexColor(r, g, b, 0.22) end
 end
@@ -334,8 +346,28 @@ driver:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 -- Also moves the 5Sr bar (Modules/FiveSecondWidget.lua) while it fills.
+-- A counting strip only needs its new length 25 times a second. Who the frame shows, whether they still use mana,
+-- are alive and wanted by the settings is read again every FULL_EVERY ticks (0.4 s), and at once when the count ends.
+local FULL_EVERY = 10
+local ticks = 0
 function FS:Tick()
-	for btn in pairs(self.active) do self:Update(btn) end
+	ticks = ticks + 1
+	local full = ticks % FULL_EVERY == 0
+	local now = GetTime()
+	for btn in pairs(self.active) do
+		local f = not full and btn.fsrPhase == "count" and btn.visual and btn.visual.fsr
+		local t = f and btn.fsrGUID and FS.spent[btn.fsrGUID]
+		local left = t and t + DURATION - now
+		if left and left > 0 then
+			f.bar:SetValue(left)
+			if f.text:IsShown() then
+				local n = math.ceil(left)
+				if f.shownNumber ~= n then f.shownNumber = n; f.text:SetText(tostring(n)) end
+			end
+		else
+			self:Update(btn)
+		end
+	end
 	local bar = self.Widget
 	if bar and bar.counting then bar:Tick() end
 	if next(self.active) == nil and not (bar and bar.counting) then driver:Hide() end

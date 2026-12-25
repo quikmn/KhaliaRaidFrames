@@ -119,15 +119,22 @@ function S.NotFullCurve()
 end
 
 -- Alpha for the low health warning: `alpha` below `threshold` (0..1) of health, 0 at or above it.
+-- Asked at every health change: the last answer is kept by its two numbers, so no key string is built then.
+local lowCurve, lowThreshold, lowAlpha
 function S.LowHealthCurve(threshold, alpha)
+	if lowCurve and lowThreshold == threshold and lowAlpha == alpha then return lowCurve end
 	local key = "low" .. threshold .. ":" .. alpha
-	if curves[key] then return curves[key] end
+	if curves[key] then
+		lowCurve, lowThreshold, lowAlpha = curves[key], threshold, alpha
+		return lowCurve
+	end
 	if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
 	local c = C_CurveUtil.CreateCurve()
 	if Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
 	c:AddPoint(0, alpha)
 	c:AddPoint(threshold, 0)
 	curves[key] = c
+	lowCurve, lowThreshold, lowAlpha = c, threshold, alpha
 	return c
 end
 

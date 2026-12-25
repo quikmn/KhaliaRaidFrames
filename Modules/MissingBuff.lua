@@ -103,8 +103,16 @@ function MB:UpdateAll()
 	end
 end
 
+-- Asked at every aura event of every unit: each unit name is matched once and the answer kept.
+local isGroupUnit = {}
 local function GroupUnit(unit)
-	return unit == "player" or (unit and (unit:match("^party%d") or unit:match("^raid%d"))) and true or false
+	if type(unit) ~= "string" then return false end
+	local known = isGroupUnit[unit]
+	if known == nil then
+		known = unit == "player" or (unit:match("^party%d") or unit:match("^raid%d")) and true or false
+		isGroupUnit[unit] = known
+	end
+	return known
 end
 
 ns:RegisterEvent("UNIT_AURA", function(_, unit)

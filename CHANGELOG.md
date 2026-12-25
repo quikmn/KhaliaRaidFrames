@@ -1,5 +1,8 @@
 # Khalia Raid Frames
 
+## v0.12.1 (2026-12-25)
+- Lighter in a raid. A health change now reads each thing about the player once instead of up to four times, the 5-second strip only moves its line between checks, and the tank guess no longer makes new lists every time a buff changes. Nothing looks or works differently.
+
 ## v0.12.0 (2026-12-15)
 - Lattice has a new name: **Khalia Raid Frames**. Same addon, same frames, and your settings, profiles and click-casting come along when you update.
 - `/khalia` (or `/krf`) opens the settings. `/lattice` and `/lat` keep working for old macros, unless another addon of yours uses those words.

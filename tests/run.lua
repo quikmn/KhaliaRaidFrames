@@ -689,6 +689,73 @@ step("low health warning", function()
 	check(ns.Secret.LowHealthCurve(0.3, 0.7) == ns.Secret.LowHealthCurve(0.3, 0.7), "curve should be cached")
 end)
 
+step("a health event reads each state once and still shows death and coming back", function()
+	local B = ns.Buttons
+	local btn
+	local shown = 0
+	for b in pairs(B.byUnit.party1 or {}) do if b.unit == "party1" then btn = btn or b; shown = shown + 1 end end
+	check(btn and shown >= 1, "no party1 button")
+	local colour = ns.db.appearance.healthColor
+	ns.db.appearance.healthColor = "class" -- (by health % the colour is worked out again at every change)
+	B:UpdateAll(btn)
+	local calls = {}
+	local real = {}
+	for _, name in ipairs({ "UnitIsConnected", "UnitIsDeadOrGhost", "UnitHealthMax", "UnitHealth" }) do
+		real[name] = _G[name]
+		calls[name] = 0
+		_G[name] = function(...) calls[name] = calls[name] + 1; return real[name](...) end
+	end
+	MOCK.Fire("UNIT_HEALTH", "party1")
+	for name, fn in pairs(real) do _G[name] = fn end
+	ns.db.appearance.healthColor = colour
+	for name, n in pairs(calls) do
+		check(n == shown, name .. " was asked " .. n .. " times for " .. shown .. " frame(s)")
+	end
+	-- an event for a unit no frame shows costs no reads at all
+	local asked = 0
+	local conn = UnitIsConnected
+	UnitIsConnected = function(...) asked = asked + 1; return conn(...) end
+	MOCK.Fire("UNIT_HEALTH", "nameplate3")
+	UnitIsConnected = conn
+	check(asked == 0, "a unit without a frame was read")
+	-- death arrives with a health event: the bar empties, the word shows, the health text goes
+	MOCK.units.party1.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party1")
+	local v = btn.visual
+	check(v.status:IsShown() and v.status:GetText() == (DEAD or "Dead"), "dead: no status word")
+	check(v.health:GetValue() == 0 and not v.healthText:IsShown() and not v.healBar:IsShown(), "dead: bar or texts left")
+	MOCK.units.party1.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party1")
+	check(not v.status:IsShown() and v.healBar:IsShown() == (ns.db.appearance.healPrediction and true or false), "alive again: still shown as dead")
+	-- the parts on their own still answer for themselves
+	ns.db.appearance.statusText = "none"
+	B:UpdateHealthText(btn)
+	check(not v.healthText:IsShown(), "health text with the setting off")
+	ns.db.appearance.statusText = "deficit"
+	B:UpdateHealthText(btn)
+	check(v.healthText:IsShown(), "health text didn't come back")
+	-- the low health curve is found again without building its key
+	local S = ns.Secret
+	local a = S.LowHealthCurve(0.3, 0.7)
+	local b = S.LowHealthCurve(0.5, 0.7)
+	check(a ~= b and S.LowHealthCurve(0.3, 0.7) == a and S.LowHealthCurve(0.5, 0.7) == b, "low health curves mixed up")
+end)
+
+step("tank guess: a scan reuses its tables and gives the same answer", function()
+	local R = ns.Roles
+	local list = {}
+	check(R:Roster(list) == list and #list == 5 and list[1] == "player", "roster into a given table")
+	check(R:Roster() ~= list and #R:Roster() == 5, "roster without a table")
+	MOCK.SetGroup(3, false)
+	check(#R:Roster(list) == 3 and list[4] == nil, "a smaller group left old names behind")
+	MOCK.SetGroup(5, false)
+	R:Update()
+	local before = R.tanks
+	R:Update()
+	R:Update()
+	check(R.tanks == before, "the same tanks made a new answer")
+end)
+
 step("countdown numbers build", function()
 	ns.db.auras.countdown = true
 	ns.Auras:Refresh()
@@ -1476,6 +1543,42 @@ step("5-second rule: drains over 5 seconds, then shows mana coming back until fu
 	ns:ApplySettings("appearance")
 	FS:Tick()
 	check(not FS.driver:IsShown(), "driver left running")
+end)
+
+step("5-second rule: between full checks only the strip moves; death and the end of the count are still seen", function()
+	local FS, C = ns.FiveSecond, ns.db.appearance.fiveSecond
+	local me = ButtonFor("player")
+	wipe(FS.spent)
+	Cast("player", 2050)
+	local f = me.visual.fsr
+	check(me.fsrPhase == "count", "no countdown")
+	local reads = 0
+	local exists = UnitExists
+	UnitExists = function(...) reads = reads + 1; return exists(...) end
+	for _ = 1, 9 do Tick(0.04) end
+	UnitExists = exists
+	check(reads <= 1, "the unit was read " .. reads .. " times in 9 ticks")
+	check(math.abs(f.bar:GetValue() - (5 - 9 * 0.04)) < 1e-6, "strip after 9 ticks: " .. tostring(f.bar:GetValue()))
+	C.seconds = true
+	ns:ApplySettings("appearance")
+	Tick(1)
+	check(f.text:IsShown() and f.text:GetText() == "4", "seconds number: " .. tostring(f.text:GetText()))
+	C.seconds = false
+	ns:ApplySettings("appearance")
+	-- dying is seen at the next full check, within half a second
+	MOCK.units.player.dead = true
+	for _ = 1, 12 do Tick(0.04) end
+	check(me.fsrPhase == nil and not f:IsShown(), "a dead player still counts after 0.5 s")
+	MOCK.units.player.dead = false
+	-- the end of the count is seen on the tick it happens
+	Cast("player", 2050)
+	Tick(4.99)
+	check(me.fsrPhase == "count", "ended early")
+	Tick(0.04)
+	check(me.fsrPhase == "regen", "the count ended but the strip stayed")
+	wipe(FS.spent)
+	FS:UpdateAll()
+	FS:Tick()
 end)
 
 step("5-second rule: who it shows for, settings, chat and search", function()

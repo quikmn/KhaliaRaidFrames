@@ -466,57 +466,47 @@ function B:UpdateHealthColor(btn)
 	end
 end
 
-function B:UpdateHealth(btn)
-	local unit, v = btn.unit, btn.visual
-	if not unit then return end
-	local maxHP = UnitHealthMax(unit)
-	v.health:SetMinMaxValues(0, maxHP)
-	if UnitIsDeadOrGhost(unit) or not UnitIsConnected(unit) then
-		v.health:SetValue(0)
+-- A health change runs the four parts below for one frame. Whether the player is dead or offline, the health
+-- maximum and the smoothing mode are read once and handed on (a raid sends a hundred health events a second);
+-- the B:Update... methods read them again for callers that update one part only.
+local function SetBarMode(bar, value, mode)
+	if mode then
+		bar:SetValue(value, mode)
 	else
-		S.SetBar(v.health, UnitHealth(unit), true)
+		bar:SetValue(value)
 	end
-	if Appearance().healthColor == "gradient" then self:UpdateHealthColor(btn) end
-	self:UpdateHealthText(btn)
-	self:UpdatePrediction(btn)
-	self:UpdateLowHealth(btn)
 end
 
--- Low health warning: the curve turns the (secret) health % into the red layer's alpha inside the client.
 B.LOW_HEALTH_ALPHA = 0.7
-function B:UpdateLowHealth(btn)
-	local unit, v, A = btn.unit, btn.visual, Appearance()
-	if not unit or not A.lowHealth or btn.tankTarget or IsGone(unit) then v.low:Hide() return end
+-- Low health warning: the curve turns the (secret) health % into the red layer's alpha inside the client.
+local function LowHealth(btn, unit, v, A, gone)
+	if not A.lowHealth or btn.tankTarget or gone then v.low:Hide() return end
 	local curve = S.LowHealthCurve((A.lowHealthThreshold or 30) / 100, B.LOW_HEALTH_ALPHA)
 	local ok = curve and S.Try("low-health", ApplyLowHealth, v.low, unit, curve)
 	v.low:SetShown(ok and true or false)
 end
 
-function B:UpdatePrediction(btn)
-	local unit, v, A = btn.unit, btn.visual, Appearance()
-	if not unit then return end
-	if (not A.healPrediction and not A.absorbs) or IsGone(unit) then
+local function Prediction(btn, unit, v, A, gone, maxHP, mode)
+	if (not A.healPrediction and not A.absorbs) or gone then
 		v.healBar:Hide(); v.absorbBar:Hide(); v.healAbsorbBar:Hide()
 		return
 	end
-	local maxHP = UnitHealthMax(unit)
 	local heals, absorbs, healAbsorbs = S.HealPrediction(btn.calc, unit)
 	v.healBar:SetMinMaxValues(0, maxHP)
 	v.absorbBar:SetMinMaxValues(0, maxHP)
 	v.healAbsorbBar:SetMinMaxValues(0, maxHP)
-	S.SetBar(v.healBar, heals or 0, true)
-	S.SetBar(v.absorbBar, absorbs or 0, true)
-	S.SetBar(v.healAbsorbBar, healAbsorbs or 0, true)
+	SetBarMode(v.healBar, heals or 0, mode)
+	SetBarMode(v.absorbBar, absorbs or 0, mode)
+	SetBarMode(v.healAbsorbBar, healAbsorbs or 0, mode)
 	v.healBar:SetShown(A.healPrediction)
 	v.absorbBar:SetShown(A.absorbs)
 	v.healAbsorbBar:SetShown(A.absorbs)
 end
 
-function B:UpdateHealthText(btn)
-	local unit, v, A = btn.unit, btn.visual, Appearance()
+local function HealthText(unit, v, A, gone)
 	local mode = A.statusText
 	-- "AFK" (or Dead, Offline) sits in the same spot: the health text waits until it is gone
-	if not unit or mode == "none" or IsGone(unit) or v.status:IsShown() then
+	if mode == "none" or gone or v.status:IsShown() then
 		v.healthText:Hide()
 		return
 	end
@@ -528,6 +518,51 @@ function B:UpdateHealthText(btn)
 		ok = S.Try("health-deficit", ApplyDeficit, v.healthText, unit)
 	end
 	v.healthText:SetShown(ok and true or false)
+end
+
+local function Health(self, btn, unit, v, gone)
+	local A = Appearance()
+	local maxHP = UnitHealthMax(unit)
+	local mode = S.SmoothMode()
+	v.health:SetMinMaxValues(0, maxHP)
+	if gone then
+		v.health:SetValue(0)
+	else
+		SetBarMode(v.health, UnitHealth(unit), mode)
+	end
+	if A.healthColor == "gradient" then self:UpdateHealthColor(btn) end
+	HealthText(unit, v, A, gone)
+	Prediction(btn, unit, v, A, gone, maxHP, mode)
+	LowHealth(btn, unit, v, A, gone)
+end
+
+function B:UpdateHealth(btn)
+	local unit = btn.unit
+	if not unit then return end
+	Health(self, btn, unit, btn.visual, IsGone(unit))
+end
+
+function B:UpdateLowHealth(btn)
+	local unit, v, A = btn.unit, btn.visual, Appearance()
+	if not unit then v.low:Hide() return end
+	LowHealth(btn, unit, v, A, A.lowHealth and not btn.tankTarget and IsGone(unit))
+end
+
+function B:UpdatePrediction(btn)
+	local unit, v, A = btn.unit, btn.visual, Appearance()
+	if not unit then return end
+	if not A.healPrediction and not A.absorbs then
+		Prediction(btn, unit, v, A, true)
+		return
+	end
+	local gone = IsGone(unit)
+	Prediction(btn, unit, v, A, gone, not gone and UnitHealthMax(unit) or nil, S.SmoothMode())
+end
+
+function B:UpdateHealthText(btn)
+	local unit, v, A = btn.unit, btn.visual, Appearance()
+	if not unit then v.healthText:Hide() return end
+	HealthText(unit, v, A, A.statusText ~= "none" and IsGone(unit))
 end
 
 function B:UpdatePower(btn)
@@ -744,6 +779,21 @@ function B:UpdateGone(btn)
 	self:UpdatePrediction(btn)
 end
 
+-- UNIT_HEALTH: the bars and texts, then the dead/offline look when that changed. One pass, one read of each state.
+function B:OnHealth(btn)
+	local unit = btn.unit
+	if not unit then return end
+	local connected, dead = UnitIsConnected(unit), UnitIsDeadOrGhost(unit)
+	Health(self, btn, unit, btn.visual, not connected or dead)
+	local state = (connected and 0 or 1) + (dead and 2 or 0) + (UnitIsGhost and UnitIsGhost(unit) and 4 or 0)
+	if state == btn.goneState then return end
+	btn.goneState = state
+	self:UpdateStatus(btn)
+	self:UpdateHealthColor(btn)
+	self:UpdateName(btn)
+	self:UpdatePrediction(btn)
+end
+
 function B:UpdateAll(btn)
 	if not btn.unit or not btn.visual then return end
 	if not UnitExists(btn.unit) then return end
@@ -789,8 +839,14 @@ local function ForAll(fn)
 	end
 end
 
+local function OnFlags(self, btn)
+	self:UpdateStatus(btn)
+	self:UpdateHealthColor(btn)
+	self:UpdateName(btn)
+end
+
 local unitEvents = {
-	UNIT_HEALTH = B.UpdateHealth,
+	UNIT_HEALTH = B.OnHealth,
 	UNIT_MAXHEALTH = B.UpdateHealth,
 	UNIT_HEAL_PREDICTION = B.UpdatePrediction,
 	UNIT_ABSORB_AMOUNT_CHANGED = B.UpdatePrediction,
@@ -800,7 +856,7 @@ local unitEvents = {
 	UNIT_DISPLAYPOWER = B.UpdateDisplayPower,
 	UNIT_NAME_UPDATE = B.UpdateName,
 	UNIT_CONNECTION = B.UpdateAll,
-	UNIT_FLAGS = B.UpdateStatus,
+	UNIT_FLAGS = OnFlags,
 	UNIT_THREAT_SITUATION_UPDATE = B.UpdateAggro,
 	UNIT_IN_RANGE_UPDATE = B.UpdateRange,
 	UNIT_PHASE = B.UpdateRange,
@@ -813,12 +869,6 @@ function B:RegisterEvents()
 	for event, fn in pairs(unitEvents) do
 		ns:RegisterEvent(event, function(_, unit)
 			ForUnit(unit, fn)
-			if event == "UNIT_HEALTH" then
-				ForUnit(unit, B.UpdateGone)
-			elseif event == "UNIT_FLAGS" then
-				ForUnit(unit, B.UpdateHealthColor)
-				ForUnit(unit, B.UpdateName)
-			end
 		end)
 	end
 	ns:RegisterEvent("PLAYER_TARGET_CHANGED", function() ForAll(B.UpdateTarget) end)

@@ -206,8 +206,9 @@ end
 ------------------------------------------------------------------------
 -- Roster scan
 ------------------------------------------------------------------------
-function R:Roster()
-	local list = {}
+-- list: a table to fill (wiped first); a new one when left out.
+function R:Roster(list)
+	if list then wipe(list) else list = {} end
 	if IsInRaid() then
 		for i = 1, GetNumGroupMembers() do list[#list + 1] = "raid" .. i end
 	else
@@ -218,15 +219,16 @@ function R:Roster()
 	return list
 end
 
-local function Member(unit, readable)
+-- m: this member's table from the scan before, filled again (a scan runs after every aura change on a tank class
+-- out of combat; forty new tables each time was 18 KB of garbage per scan).
+local function Member(unit, readable, m)
 	local key, class = Key(unit), ClassOf(unit)
-	local m = {
-		key = key, unit = unit, class = class,
-		assigned = Assigned(unit),
-		override = R:Override(key),
-		mainTank = Flag("MAINTANK", unit),
-		mainAssist = Flag("MAINASSIST", unit),
-	}
+	m.key, m.unit, m.class = key, unit, class
+	m.assigned = Assigned(unit)
+	m.override = R:Override(key)
+	m.mainTank = Flag("MAINTANK", unit)
+	m.mainAssist = Flag("MAINASSIST", unit)
+	m.stance = nil
 	if TANK_CLASS[class] then
 		if readable and (allDirty or dirtyUnits[unit] or auraSeen[key] == nil) then
 			auraSeen[key] = HasTankAura(unit, class) or false
@@ -249,14 +251,22 @@ local function SameSet(a, b)
 	return true
 end
 
+local scanMembers, memberPool, scanRoster = {}, {}, {}
+
 function R:Update()
 	pending = false
 	if not ns.db then return end
 	local readable = AurasReadable()
-	local members = {}
-	for _, unit in ipairs(self:Roster()) do
-		if UnitExists(unit) then members[#members + 1] = Member(unit, readable) end
+	local members, n = scanMembers, 0
+	for _, unit in ipairs(self:Roster(scanRoster)) do
+		if UnitExists(unit) then
+			n = n + 1
+			local m = memberPool[n]
+			if not m then m = {}; memberPool[n] = m end
+			members[n] = Member(unit, readable, m)
+		end
 	end
+	for i = #members, n + 1, -1 do members[i] = nil end
 	if readable then
 		allDirty = false
 		wipe(dirtyUnits)
@@ -275,10 +285,12 @@ function R:Update()
 	end
 end
 
+local function RunUpdate() R:Update() end
+
 function R:Schedule()
 	if pending then return end
 	pending = true
-	C_Timer.After(0.25, function() R:Update() end)
+	C_Timer.After(0.25, RunUpdate)
 end
 
 ------------------------------------------------------------------------
@@ -327,8 +339,16 @@ end
 ------------------------------------------------------------------------
 -- Events
 ------------------------------------------------------------------------
+-- Asked at every aura event of every unit: each unit name is matched once and the answer kept.
+local isGroupUnit = {}
 local function GroupUnit(unit)
-	return unit == "player" or (unit and (unit:match("^party%d") or unit:match("^raid%d"))) and true or false
+	if type(unit) ~= "string" then return false end
+	local known = isGroupUnit[unit]
+	if known == nil then
+		known = unit == "player" or (unit:match("^party%d") or unit:match("^raid%d")) and true or false
+		isGroupUnit[unit] = known
+	end
+	return known
 end
 
 function R:Enable()
