@@ -100,7 +100,7 @@ O:RegisterPage("aurafilters", "Aura filters", nil, function(s)
 	})
 	W.ButtonRow(s, { search = false,
 		{ label = "Replace with text", width = 160, confirm = true, onClick = function() import(true) end },
-		{ label = "Reset to defaults", width = 160, confirm = true, onClick = function() A:ResetLists(); Rebuild() end },
+		{ label = "Reset this page", width = 160, confirm = true, onClick = function() A:ResetLists(); Rebuild() end },
 	})
 	msg = W.Note(s, " ")
 end)

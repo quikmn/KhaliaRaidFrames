@@ -155,7 +155,7 @@ function Mover:SetUnlocked(on, quiet)
 		self.startedPreview = false
 	end
 	if not quiet then
-		ns:Print(on and "Frames unlocked: drag the boxes, then click Lock frames or press Escape."
+		ns:Print(on and "Frames unlocked: drag the boxes, then click Lock or press Escape."
 			or "Frames locked.")
 	end
 	ns:Fire("MoverChanged", on)
@@ -225,7 +225,7 @@ local function MakePanel()
 		end,
 		button = function()
 			if Mover:Mode() == "preview" then return "Stop preview" end
-			return unlocked and "Lock frames" or "Lock"
+			return "Lock"
 		end,
 		-- the panel hides itself first; UpdatePanel (through MoverChanged / PreviewChanged) brings it back when
 		-- something is still going on (a preview you started before unlocking)

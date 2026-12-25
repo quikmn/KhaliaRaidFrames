@@ -1,6 +1,7 @@
 # Khalia Raid Frames
 
 ## v0.12.1 (2026-12-25)
+- Settings window: the picture is behind the header of the first page, as in the other EverlookDB windows, so General starts with its settings. Names as in the other addons: "Unlock to move" / "Lock" (was "Unlock frames" / "Lock frames"), and "Reset this page" on Aura filters.
 - Lighter in a raid. A health change now reads each thing about the player once instead of up to four times, the 5-second strip only moves its line between checks, and the tank guess no longer makes new lists every time a buff changes. Nothing looks or works differently.
 
 ## v0.12.0 (2026-12-15)

@@ -2,12 +2,8 @@ local ADDON, ns = ...
 local W, O = ns.Widgets, ns.Options
 local Bind = O.Bind
 
--- The picture at the top of this page (Media\KhaliaBanner.tga, 4:1: a band of adventurers lit by the healer's staff).
-local BANNER = "KhaliaBanner"
-
 O:RegisterPage("general", "General", nil, function(s)
-	W.Header(s, "General", "The basics. Everything here is saved in the active profile.")
-	if BANNER then W.Banner(s, "Interface\\AddOns\\" .. ADDON .. "\\Media\\" .. BANNER) end
+	W.Header(s, "General", "The basics, saved in the active profile.")
 
 	local function off() return not ns.db.general.enabled end
 	W.Toggle(s, Bind("general.enabled", "layout", {
@@ -62,7 +58,7 @@ O:RegisterPage("general", "General", nil, function(s)
 	local function noTankFrames() return not ns.db.general.tankFrames end
 	W.Toggle(s, Bind("general.tankFrames", "layout", {
 		label = "Tank frames in raids",
-		desc = "Each tank in a small block of its own. Unlock frames to move it.",
+		desc = "Each tank in a small block of its own. Unlock to move it.",
 	}))
 	W.Toggle(s, Bind("general.tankTargets", "layout", {
 		label = "Show what each tank is targeting", keywords = { "target of target", "tot", "main tank" },

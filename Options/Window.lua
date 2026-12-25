@@ -27,6 +27,8 @@ local app = EUI:NewApp({
 		.. "changed with a chat command.",
 	siteURL = "https://everlookdb.com/khalia.html", feedbackURL = ns.FEEDBACK_URL,
 	accent = ns.ACCENT, settingsPanel = false,
+	-- behind the header of the first page, as in the other EverlookDB windows (4:1: adventurers lit by the healer's staff)
+	banner = "Interface\\AddOns\\" .. ADDON .. "\\Media\\KhaliaBanner",
 	searchTop = true, -- the settings search in the title bar, top centre
 	-- narrow: the pages are built for this width, the sidebar is as wide as its longest name
 	width = 660, height = 540,
@@ -35,8 +37,8 @@ local app = EUI:NewApp({
 		{ label = "Preview frames", icon = "eye", desc = "Made-up frames, so you can try settings while solo.",
 			text = function() return ns.TestMode:IsActive() and "Stop preview" or "Preview frames" end,
 			onClick = function() ns.TestMode:Toggle() end },
-		{ label = "Unlock frames", icon = "lock", desc = "Drag the party, raid, pet and tank blocks where you want them.",
-			text = function() return ns.Mover:IsUnlocked() and "Lock frames" or "Unlock frames" end,
+		{ label = "Unlock to move", icon = "lock", desc = "Drag the party, raid, pet and tank blocks where you want them.",
+			text = function() return ns.Mover:IsUnlocked() and "Lock" or "Unlock to move" end,
 			onClick = function() ns.Mover:Toggle() end },
 	},
 	-- a preview nobody asked for ends with the window; one you started yourself stays, and so does the one that

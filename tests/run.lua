@@ -872,7 +872,7 @@ step("options window: a family window that drags from its title bar; every page 
 	-- the tools: Preview and Unlock follow the state; AI help and Report a bug are quiet links
 	local labels = {}
 	for _, b in ipairs(f.footer) do labels[#labels + 1] = b:GetText() end
-	check(table.concat(labels, ",") == "Preview frames,Unlock frames,Report a bug", "tools: " .. table.concat(labels, ","))
+	check(table.concat(labels, ",") == "Preview frames,Unlock to move,Report a bug", "tools: " .. table.concat(labels, ","))
 	ns.TestMode:Start(5)
 	check(f.footer[1]:GetText() == "Stop preview", "preview link doesn't follow the preview")
 	ns.TestMode:Stop()
@@ -2065,7 +2065,7 @@ local function widgetLabelled(text)
 	return found
 end
 
-step("unlocked frames: a panel with Lock frames, and Escape locks", function()
+step("unlocked frames: a panel with Lock, and Escape locks", function()
 	local M = ns.Mover
 	if ns.TestMode:IsActive() then ns.TestMode:Stop() end
 	if M:IsUnlocked() then M:SetUnlocked(false, true) end
@@ -2076,7 +2076,7 @@ step("unlocked frames: a panel with Lock frames, and Escape locks", function()
 	check(table.concat(MOCK.log, " "):find("Escape", 1, true), "the chat line doesn't say how to end it")
 	local p = M:Panel()
 	check(p and p:IsShown(), "no panel while unlocked")
-	check(p.button:GetText() == "Lock frames", "button says " .. tostring(p.button:GetText()))
+	check(p.button:GetText() == "Lock", "button says " .. tostring(p.button:GetText()))
 	check(p.hint:GetText():find("Esc", 1, true), "no Escape hint: " .. tostring(p.hint:GetText()))
 	check(ns.TestMode:IsActive(), "unlocking solo shows no preview")
 	-- the button
@@ -2119,7 +2119,7 @@ step("a preview you started: the panel has Stop preview; it outlives lock and en
 	check(p.button:GetText() == "Stop preview", "button says " .. tostring(p.button:GetText()))
 	-- unlocking and locking again leaves your own preview as it was
 	M:SetUnlocked(true, true)
-	check(p.button:GetText() == "Lock frames", "moving comes first")
+	check(p.button:GetText() == "Lock", "moving comes first")
 	p:GetScript("OnKeyDown")(p, "ESCAPE")
 	check(not M:IsUnlocked(), "Escape didn't lock")
 	check(ns.TestMode:IsActive() and p:IsShown() and p.button:GetText() == "Stop preview", "locking stopped a preview you started yourself")
