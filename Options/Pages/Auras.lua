@@ -35,10 +35,10 @@ local function IndicatorEditor(s, index)
 		W.Toggle(s, Bind(base .. ".mine", "auras", { label = "Only when cast by me", disabled = off }))
 	end
 	W.Dropdown(s, Bind(base .. ".style", "auras", {
-		label = "Style", items = { { value = "square", text = "Colored square" }, { value = "icon", text = "Spell icon" } },
+		label = "Style", items = { { value = "square", text = "Coloured square" }, { value = "icon", text = "Spell icon" } },
 		disabled = off,
 	}))
-	W.Color(s, Bind(base .. ".color", "auras", { label = "Square color", disabled = function() return off() or ind.style == "icon" end }))
+	W.Color(s, Bind(base .. ".color", "auras", { label = "Square colour", disabled = function() return off() or ind.style == "icon" end }))
 	W.Slider(s, Bind(base .. ".size", "auras", { label = "Size", min = 4, max = 30, step = 1, disabled = off }))
 	W.Toggle(s, Bind(base .. ".swipe", "auras", { label = "Show time left as a swipe", keywords = { "cooldown", "spiral", "timer", "duration" }, disabled = off }))
 	Pos(s, base, false, off)
@@ -113,15 +113,15 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 	}))
 	W.Toggle(s, Bind("auras.dispel.icon", "auras", {
 		label = "Big icon in the middle of the frame",
-		desc = "The debuff itself, large, edged in its type's color (blue Magic, purple Curse, green Poison, brown Disease).",
+		desc = "The debuff itself, large, edged in its type's colour (blue Magic, purple Curse, green Poison, brown Disease).",
 		disabled = Off(),
 	}))
 	W.Toggle(s, Bind("auras.dispel.iconPulse", "auras", { label = "Pulse around the big icon", keywords = { "glow", "animation" }, disabled = noIcon }))
 	W.Slider(s, Bind("auras.dispel.iconSize", "auras", { label = "Big icon size", min = 14, max = 40, step = 1, disabled = noIcon }))
-	W.Toggle(s, Bind("auras.dispel.enabled", "auras", { label = "Color the frame too", keywords = { "dispel", "highlight", "colour" }, disabled = Off() }))
+	W.Toggle(s, Bind("auras.dispel.enabled", "auras", { label = "Colour the frame too", keywords = { "dispel", "highlight", "color" }, disabled = Off() }))
 	W.Dropdown(s, Bind("auras.dispel.style", "auras", {
-		label = "Frame color style", keywords = { "how" },
-		items = { { value = "border", text = "Colored border" }, { value = "both", text = "Border and a light tint" },
+		label = "Frame colour style", keywords = { "how" },
+		items = { { value = "border", text = "Coloured border" }, { value = "both", text = "Border and a light tint" },
 			{ value = "overlay", text = "Tint the whole frame" }, { value = "icon", text = "Small square in the corner" } },
 		disabled = noDispel,
 	}))
@@ -135,7 +135,7 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 	-- Bleed can't be removed in Classic, so its color isn't offered.
 	for _, t in ipairs(ns.Auras.DISPEL_TYPES) do
 		if t ~= "Bleed" then
-			W.Color(s, Bind("auras.dispel.colors." .. t, "auras", { label = t .. " color", disabled = noDispelAny }))
+			W.Color(s, Bind("auras.dispel.colors." .. t, "auras", { label = t .. " colour", disabled = noDispelAny }))
 		end
 	end
 

@@ -13,20 +13,20 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 
 	W.Header(s, "Health bar")
 	W.Dropdown(s, Bind("appearance.healthColor", "appearance", {
-		label = "Health bar color",
-		items = { { value = "class", text = "Class color" }, { value = "custom", text = "One color for everyone" }, { value = "gradient", text = "By health (green to red)" } },
+		label = "Health bar colour",
+		items = { { value = "class", text = "Class colour" }, { value = "custom", text = "One colour for everyone" }, { value = "gradient", text = "By health (green to red)" } },
 	}))
 	W.Color(s, Bind("appearance.customHealthColor", "appearance", {
-		label = "The one color",
+		label = "The one colour",
 		disabled = function() return A().healthColor ~= "custom" end,
 	}))
 	W.Dropdown(s, Bind("appearance.backgroundMode", "appearance", {
 		label = "Missing health shows as", keywords = { "background", "deficit", "lost health" },
 		desc = "The part of the bar a player's health no longer fills.",
-		items = { { value = "dark", text = "Background color" }, { value = "class", text = "Dim class color" } },
+		items = { { value = "dark", text = "Background colour" }, { value = "class", text = "Dim class colour" } },
 	}))
 	W.Color(s, Bind("appearance.backgroundColor", "appearance", {
-		label = "Background color", hasAlpha = true,
+		label = "Background colour", hasAlpha = true,
 		desc = "Its opacity is used in both modes.",
 	}))
 	W.Dropdown(s, Bind("appearance.texture", "appearance", {
@@ -47,7 +47,7 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 	W.Header(s, "Power bar")
 	W.Note(s, "The Layout page turns power bars on or off for each layout.")
 	W.Slider(s, Bind("appearance.powerHeight", "layout", { label = "Power bar height", min = 1, max = 12, step = 1 }))
-	W.Toggle(s, Bind("appearance.powerColorByType", "appearance", { label = "Color by power type (mana, rage, energy)", desc = "Off: every power bar is blue." }))
+	W.Toggle(s, Bind("appearance.powerColorByType", "appearance", { label = "Colour by power type (mana, rage, energy)", desc = "Off: every power bar is blue." }))
 	W.Note(s, "Who gets a power bar. Druids switch as they shift form. Tanks include guessed tanks (General page); healers count only when the group has roles set.")
 	local RULES = { { value = "always", text = "Everyone" }, { value = "notdps", text = "Everyone but damage dealers (role set)" },
 		{ value = "tankheal", text = "Tanks and healers only" },
@@ -78,10 +78,10 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 		label = "Seconds left as a number", keywords = FIVE_KEYS, disabled = noFive,
 	}))
 	W.Color(s, Bind("appearance.fiveSecond.countColor", "appearance", {
-		label = "Countdown color", keywords = FIVE_KEYS, disabled = noFive,
+		label = "Countdown colour", keywords = FIVE_KEYS, disabled = noFive,
 	}))
 	W.Color(s, Bind("appearance.fiveSecond.regenColor", "appearance", {
-		label = "Mana coming back color", keywords = FIVE_KEYS, disabled = noFive,
+		label = "Mana coming back colour", keywords = FIVE_KEYS, disabled = noFive,
 	}))
 
 	W.Header(s, "Mana: 5Sr bar",
@@ -119,21 +119,21 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 		desc = "\"mp5: 42\" while your mana comes back: what Spirit and gear restore every 5 seconds.",
 	}))
 	W.Color(s, Bind("appearance.fiveSecond.widget.fillColor", "appearance", {
-		label = "Counting up color", keywords = BAR_KEYS, disabled = noBar,
+		label = "Counting up colour", keywords = BAR_KEYS, disabled = noBar,
 	}))
 	W.Color(s, Bind("appearance.fiveSecond.widget.brightColor", "appearance", {
-		label = "Mana coming back color (bright)", keywords = BAR_KEYS, disabled = noBar,
+		label = "Mana coming back colour (bright)", keywords = BAR_KEYS, disabled = noBar,
 	}))
 
 	W.Header(s, "Border and highlights")
 	W.Slider(s, Bind("appearance.borderSize", "appearance", { label = "Border thickness", min = 0, max = 4, step = 1 }))
 	W.Color(s, Bind("appearance.borderColor", "appearance", {
-		label = "Border color", hasAlpha = true,
+		label = "Border colour", hasAlpha = true,
 		disabled = function() return A().borderSize <= 0 end,
 	}))
 	W.Toggle(s, Bind("appearance.targetHighlight", "appearance", { label = "Highlight my target" }))
 	W.Color(s, Bind("appearance.targetHighlightColor", "appearance", {
-		label = "Target highlight color", hasAlpha = true,
+		label = "Target highlight colour", hasAlpha = true,
 		disabled = function() return not A().targetHighlight end,
 	}))
 	W.Toggle(s, Bind("appearance.mouseoverHighlight", "appearance", { label = "Highlight the frame under the mouse", keywords = { "mouseover", "hover" } }))
@@ -152,7 +152,7 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 	W.Slider(s, Bind("appearance.nameLength", "appearance", { label = "Letters shown (0 = whole name)", keywords = { "name length", "truncate", "shorten", "characters" }, min = 0, max = 20, step = 1 }))
 	W.Dropdown(s, Bind("appearance.namePoint", "appearance", { label = "Position", items = POINT_ITEMS }))
 	W.Toggle(s, Bind("appearance.nameOutline", "appearance", { label = "Outline" }))
-	W.Toggle(s, Bind("appearance.nameClassColor", "appearance", { label = "Class colored names" }))
+	W.Toggle(s, Bind("appearance.nameClassColor", "appearance", { label = "Class coloured names" }))
 
 	W.Header(s, "Health text")
 	W.Dropdown(s, Bind("appearance.statusText", "appearance", {

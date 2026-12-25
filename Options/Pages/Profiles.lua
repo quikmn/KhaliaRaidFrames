@@ -123,7 +123,7 @@ O:RegisterPage("profiles", "Profiles", nil, function(s)
 	end
 
 	-- Import / export
-	W.Header(s, "Share", "Your whole setup as one string: layout, positions, sizes, colors, auras, indicators and filters. Send it to a friend, or paste someone's string to use their setup.",
+	W.Header(s, "Share", "Your whole setup as one string: layout, positions, sizes, colours, auras, indicators and filters. Send it to a friend, or paste someone's string to use their setup.",
 		{ "export", "import", "share", "string", "copy", "paste" })
 	local area = W.TextArea(s.parent, s.width, 90)
 	s:Add(area, 90)

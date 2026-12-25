@@ -24,8 +24,16 @@ function W.OpenPopup(...) return EUI.OpenPopup(...) end
 function W.Stack(parent, width) return EUI.Stack(parent, width, ns.Theme) end
 
 -- The search and chat know a control by its key.
+-- Labels read "colour", as on the site; the search finds the setting by "color" too.
 local function keyed(opt)
 	if opt.key and not opt.searchKey then opt.searchKey = opt.key end
+	if type(opt.label) == "string" and opt.label:lower():find("colour", 1, true) then
+		local kw = {}
+		for _, k in ipairs(opt.keywords or {}) do kw[#kw + 1] = k end
+		kw[#kw + 1] = "color"
+		kw[#kw + 1] = "colors"
+		opt.keywords = kw
+	end
 	return opt
 end
 
