@@ -104,17 +104,22 @@
 -- U.RoundLazy (EverlookUI 45): a rounded box made when it is first shown, for highlights and selections.
 -- UI.List's icon(item) may return "class:MAGE" for the class picture (EverlookUI 46).
 -- A page drawn in the home before its container knows its width is 476 wide, not 200 (EverlookUI 47).
+-- UI.Header's line (and so the line under a page's title) may be a function: what is true now (EverlookUI 48).
+-- UI.Empty takes opt.shown, and a list's empty function may return false for "no line" (EverlookUI 49).
+-- UI.Cards takes opt.icon(item) (a picture at the card's top left, dimmed while its switch is off) and a taller card
+-- shows more lines of detail; a UI.OpenPopup item with checked = true / false shows a ticked or empty box
+-- (EverlookUI 50).
 --
 -- In the addons' copies the code from here on is one long string (sync.py writes it there, unchanged). The game compiles
 -- every copy it loads; this way only the copy that is used is compiled, the others are skipped (EverlookUI 37). The
 -- [copy] lines become the few lines of code that do it, so an error names the same line here and in every copy.
 -- The library's code is the plain text between the long brackets.
 local have = select(2, LibStub:GetLibrary("EverlookUI-1", true))
-if have and have >= 47 then return end -- another addon's copy is as new: this one isn't compiled
+if have and have >= 54 then return end -- another addon's copy is as new: this one isn't compiled
 local file = "@Interface/AddOns/" .. tostring((...)) .. "/Libs/EverlookUI/EverlookUI.lua"
-assert(loadstring(("\n"):rep(115) .. [==[
+assert(loadstring(("\n"):rep(120) .. [==[
 local LIB_ADDON = ... -- the folder of the addon whose copy this is (its Media\ sits next to this file)
-local MAJOR, MINOR = "EverlookUI-1", 47
+local MAJOR, MINOR = "EverlookUI-1", 54
 local UI = LibStub:NewLibrary(MAJOR, MINOR)
 if not UI then return end
 UI.version = MINOR
@@ -1181,26 +1186,37 @@ function UI.BannerBackdrop(parent, maxH, T)
 	-- a lighter one from the right edge, under the header's links (Settings, Unlock to move)
 	local rscrim = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
 	rscrim:SetTexture(U.WHITE or "Interface\Buttons\WHITE8X8")
+	-- as high as the picture (EverlookUI 52): at 40 high it ended in an edge across the middle of the picture
 	rscrim:SetPoint("TOPRIGHT", tex, "TOPRIGHT", 0, 0)
-	rscrim:SetHeight(40)
+	rscrim:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT", 0, 0)
 	if rscrim.SetGradient and CreateColor then
-		pcall(rscrim.SetGradient, rscrim, "HORIZONTAL", CreateColor(bg[1], bg[2], bg[3], 0), CreateColor(bg[1], bg[2], bg[3], 0.8))
+		pcall(rscrim.SetGradient, rscrim, "HORIZONTAL", CreateColor(bg[1], bg[2], bg[3], 0), CreateColor(bg[1], bg[2], bg[3], 0.72))
 	elseif rscrim.SetGradientAlpha then
-		pcall(rscrim.SetGradientAlpha, rscrim, "HORIZONTAL", bg[1], bg[2], bg[3], 0, bg[1], bg[2], bg[3], 0.8)
+		pcall(rscrim.SetGradientAlpha, rscrim, "HORIZONTAL", bg[1], bg[2], bg[3], 0, bg[1], bg[2], bg[3], 0.72)
 	else
-		rscrim:SetVertexColor(bg[1], bg[2], bg[3], 0.5)
+		rscrim:SetVertexColor(bg[1], bg[2], bg[3], 0.4)
 	end
 	rscrim:Hide()
 	b.tex, b.scrim, b.rscrim = tex, scrim, rscrim
-	local function size()
+	-- The parent's width when it has one; before the game has placed it, the width asked for last, else 600.
+	local function size(_, given)
 		if not b.path then return end
-		local w = parent:GetWidth() or 0
-		if w < 2 then w = 600 end
+		local w = type(given) == "number" and given or parent:GetWidth() or 0
+		if w < 2 then w = b.w or 600 end
+		w = math.floor(w + 0.5)
+		if w == b.w and b.sized == b.path then return end
+		b.w, b.sized = w, b.path
 		b.height = UI.SetBanner(tex, b.path, w, b.maxH)
 		scrim:SetWidth(math.floor(w * 0.66))
-		rscrim:SetWidth(math.floor(w * 0.45))
+		rscrim:SetWidth(math.floor(w * 0.36))
 	end
 	parent:HookScript("OnSizeChanged", size)
+	-- b:Fit(width): size it again for this width (or the parent's own, when none is given). A page calls it each time
+	-- it is laid out, so the picture is right also when no OnSizeChanged came (EverlookUI 52). Returns the height.
+	function b:Fit(width)
+		if self.path then size(nil, width) end
+		return self.height
+	end
 	function b:Set(path)
 		self.path = path
 		if path then size(); tex:Show(); scrim:Show(); rscrim:Show()
@@ -1349,6 +1365,16 @@ function UI.Header(stack, text, sub)
 		f.title:Hide()
 		if sub and not sec.desc then sec.desc = sub end
 		if app.current == sec.id and app.UpdatePageHeader then app:UpdatePageHeader() end
+		if type(sec.desc) == "function" then
+			-- a line that says what is true now: read again with the page, the header laid out again only when it changed
+			function f:Refresh()
+				local w = app.window
+				if not (w and w.pageDesc and app.current == sec.id and not app.searching and app.UpdatePageHeader) then return end
+				local ok, v = pcall(sec.desc)
+				v = ok and v ~= nil and tostring(v) or ""
+				if v ~= w.pageDescText then app:UpdatePageHeader() end
+			end
+		end
 		return stack:Add(f, 0, 0)
 	end
 	if stack.cards then
@@ -1362,10 +1388,20 @@ function UI.Header(stack, text, sub)
 		if sub then
 			s = Text(f, T.fontSmall + 1, T.muted)
 			s:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
-			s:SetText(sub)
+			if type(sub) == "function" then -- (EverlookUI 48) read again on Refresh
+				local function now() local ok, v = pcall(sub); return ok and v ~= nil and tostring(v) or "" end
+				s:SetText(now())
+				function f:Refresh()
+					local v = now()
+					if v ~= s:GetText() then s:SetText(v); stack:SetHeightOf(f, f.eluiMeasure(f, f.headW or (stack.outer - 2))) end
+				end
+			else
+				s:SetText(sub)
+			end
 			f.sub = s
 		end
 		f.eluiMeasure = function(_, width)
+			f.headW = width
 			title:SetWidth(width - 4)
 			if not s then return 16 end
 			s:SetWidth(width - 4)
@@ -1386,6 +1422,7 @@ function UI.Header(stack, text, sub)
 		local s = Text(f, T.fontSmall + 1, T.muted)
 		s:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
 		s:SetWidth(stack.width)
+		if type(sub) == "function" then local ok, v = pcall(sub); sub = ok and v ~= nil and tostring(v) or "" end
 		s:SetText(sub)
 		h = 34 + math.max(10, s:GetStringHeight())
 	end
@@ -1649,11 +1686,19 @@ function UI.Cards(stack, opt)
 		c.bg:SetVertexColor(rgba(T.card))
 		c.title = Text(c, T.font + 1, T.text)
 		c.title:SetWordWrap(false)
-		c.title:SetPoint("TOPLEFT", 12, -10)
+		local left = 12
+		if opt.icon then -- EverlookUI 50
+			c.icon = c:CreateTexture(nil, "ARTWORK")
+			c.icon:SetSize(22, 22)
+			c.icon:SetPoint("TOPLEFT", 12, -10)
+			left = 42
+		end
+		c.title:SetPoint("TOPLEFT", left, -10)
 		c.detail = Text(c, T.fontSmall + 1, T.muted)
-		c.detail:SetPoint("TOPLEFT", 12, -29)
+		c.detail:SetPoint("TOPLEFT", left, -29)
 		c.detail:SetPoint("RIGHT", -12, 0)
-		if c.detail.SetMaxLines then c.detail:SetMaxLines(2) end
+		-- as many lines as the card has room for: two in the usual 66, three from 82
+		if c.detail.SetMaxLines then c.detail:SetMaxLines(math.max(2, math.floor((H - 34) / 16))) end
 		c.gear = c:CreateTexture(nil, "ARTWORK")
 		c.gear:SetSize(14, 14)
 		c.gear:SetPoint("TOPRIGHT", opt.toggle and -56 or -12, -10)
@@ -1712,6 +1757,19 @@ function UI.Cards(stack, opt)
 			c.detail:SetText(opt.detail and opt.detail(item) or "")
 			local on = not opt.toggle or opt.toggle.get(item) and true or false
 			c.title:SetTextColor(rgba(on and T.text or T.muted))
+			if c.icon then
+				local icon = opt.icon(item)
+				c.icon:SetShown(icon ~= nil)
+				if icon and UI.IsIconName(icon) then
+					UI.SetIcon(c.icon, icon)
+					c.icon:SetVertexColor(rgba(T.accent))
+				elseif icon then
+					c.icon:SetTexture(icon)
+					c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+					c.icon:SetVertexColor(1, 1, 1)
+				end
+				c.icon:SetAlpha(on and 1 or 0.4)
+			end
 			c.gear:SetShown(opt.onClick ~= nil and c.has)
 			if c.pill then c.pill:SetOn(on) end
 			c:Show()
@@ -1954,7 +2012,10 @@ do
 	-- Characters: the class colour and the class picture. class = "MAGE" (the class file name).
 	-- UI.ClassColor(class) -> r, g, b (nil for an unknown class); UI.ClassText(name, class) -> the name in that colour;
 	-- UI.SetClassIcon(tex, class) -> true when the picture is shown (the texture is hidden when there is none).
-	local CLASS_TEX = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+	-- the class pictures: game icons by file ID, all in this client (EverlookUI 52; before, a sheet that isn't proven)
+	local CLASS_ICON = { DRUID = 625999, HUNTER = 626000, MAGE = 626001, PALADIN = 626003, PRIEST = 626004, ROGUE = 626005,
+		SHAMAN = 626006, WARLOCK = 626007, WARRIOR = 626008 }
+	UI.CLASS_ICON = CLASS_ICON
 	function UI.ClassColor(class)
 		local c = class and ((CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]))
 		if not c then return nil end
@@ -1966,10 +2027,10 @@ do
 		return string.format("|cff%02x%02x%02x%s|r", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5), tostring(name or ""))
 	end
 	function UI.SetClassIcon(tex, class)
-		local c = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
-		if not c then tex:Hide() return false end
-		tex:SetTexture(CLASS_TEX)
-		tex:SetTexCoord(c[1], c[2], c[3], c[4])
+		local id = class and CLASS_ICON[class]
+		if not id then tex:Hide() return false end
+		tex:SetTexture(id)
+		tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		tex:SetVertexColor(1, 1, 1, 1)
 		tex:Show()
 		return true
@@ -2025,11 +2086,30 @@ do
 		tex:Show()
 		return icon ~= nil
 	end
+	-- UI.WhenItem(item, fn): fn runs once when the game has the item's data. Safe whatever the caller does
+	-- (EverlookUI 54): the same function for the same item is kept once; what arrives in one frame is collected and
+	-- each function runs once, on the next frame; an item the game says it doesn't have is not asked for again this
+	-- session, and no item is asked for more than WAIT_ASKS times. False when nothing is waited for.
 	local waiting, waitCount, waitFrame, waitUntil, waitTimer = {}, 0, nil, 0, false
+	local waitGone, waitAsked, WAIT_ASKS = {}, {}, 3
+	local due, dueSet, dueTimer, running = {}, {}, false, {}
 	local function waitEnd()
 		for k in pairs(waiting) do waiting[k] = nil end
 		waitCount = 0
 		if waitFrame then waitFrame:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+	end
+	local function waitRun()
+		dueTimer = false
+		local n = #due
+		if n == 0 then return end
+		-- (taken out first: a function may ask again, which fills the lists anew)
+		for i = 1, n do running[i] = due[i]; due[i] = nil; dueSet[running[i]] = nil end
+		for i = 1, n do
+			local fn = running[i]
+			running[i] = nil
+			local ok, err = pcall(fn)
+			if not ok then oops(err) end
+		end
 	end
 	local function waitCheck()
 		waitTimer = false
@@ -2047,20 +2127,27 @@ do
 		if not id or type(fn) ~= "function" then return false end
 		if not waitFrame then
 			waitFrame = CreateFrame("Frame")
-			waitFrame:SetScript("OnEvent", function(_, _, got)
+			waitFrame:SetScript("OnEvent", function(_, _, got, success)
 				local list = waiting[got]
 				if not list then return end
+				if success == false then waitGone[got] = true end -- the game has no such item: never asked for again
 				waiting[got] = nil
 				waitCount = waitCount - 1
 				if waitCount <= 0 then waitEnd() end
 				for i = 1, #list do
-					local ok, err = pcall(list[i])
-					if not ok then oops(err) end
+					local f = list[i]
+					if not dueSet[f] then dueSet[f] = true; due[#due + 1] = f end
+				end
+				if not dueTimer and #due > 0 then
+					dueTimer = true
+					C_Timer.After(0, waitRun)
 				end
 			end)
 		end
 		local list = waiting[id]
 		if not list then
+			if waitGone[id] or (waitAsked[id] or 0) >= WAIT_ASKS then return false end
+			waitAsked[id] = (waitAsked[id] or 0) + 1
 			list = {}
 			waiting[id] = list
 			waitCount = waitCount + 1
@@ -2068,6 +2155,7 @@ do
 			local ask = C_Item and C_Item.RequestLoadItemDataByID
 			if ask then pcall(ask, id) end
 		end
+		for i = 1, #list do if list[i] == fn then return true end end -- asked at every paint: kept once
 		list[#list + 1] = fn
 		waitUntil = GetTime() + 20
 		if not waitTimer then
@@ -2244,9 +2332,17 @@ do
 		local block = emptyBlock(g, stack.T, opt)
 		block:SetPoint("TOP", g, "TOP", 0, -14)
 		g.block, g.text, g.button = block, block.text, block.button
-		g.eluiMeasure = function(_, width) return block:Fit(width) + 28 end
-		function g:Refresh() stack:SetHeightOf(g, block:Fit(g.rowW or stack.width) + 28) end
-		return stack:Add(g, g.eluiMeasure(g, stack.width), 0)
+		-- opt.shown (a function, EverlookUI 49): while it says false the block is gone and takes no room, so a page can
+		-- keep it next to the list it stands in for
+		local function height(width)
+			local on = not opt.shown or opt.shown() and true or false
+			block:SetShown(on)
+			if not on then return 1 end
+			return block:Fit(width) + 28
+		end
+		g.eluiMeasure = function(self, width) self.rowW = width; return height(width) end
+		function g:Refresh() stack:SetHeightOf(g, height(g.rowW or stack.width)) end
+		return stack:Add(g, height(stack.width), 0)
 	end
 
 	-- Work in progress, the same everywhere: what it is doing, how far it is, a way to leave, and an end.
@@ -2640,7 +2736,8 @@ UI.ClosePopup = ClosePopup
 function UI.IsPopupShown() return popup ~= nil and popup:IsShown() end
 function UI.PopupFrames() return popup, catcher end -- (for tests and a window manager)
 
--- items = { { value, text, icon?, title? }, ... }. A title row can't be clicked.
+-- items = { { value, text, icon?, title?, checked? }, ... }. A title row can't be clicked. checked = true / false shows
+-- a ticked / an empty box before the text (EverlookUI 50); nil: no box.
 -- opts.width overrides the owner's width; opts.atCursor opens it at the mouse.
 local POPUP_ROWS = 14
 local function OpenPopup(owner, items, current, onPick, opts)
@@ -2733,8 +2830,28 @@ local function OpenPopup(owner, items, current, onPick, opts)
 			b:SetPoint("RIGHT", count > rows and -12 or -3, 0)
 			b.icon:SetShown(item.icon ~= nil)
 			if item.icon then b.icon:SetTexture(item.icon) end
+			-- (a field of its own name, and asked by type: some stand-ins for the game answer every unknown field)
+			local box = item.checked ~= nil and not item.icon and not item.title
+			if box and type(b.eluiBox) ~= "table" then
+				b.eluiBox = CreateFrame("Frame", nil, b)
+				b.eluiBox:SetSize(14, 14)
+				b.eluiBox:SetPoint("LEFT", 9, 0)
+				b.eluiBox.bg = U.Round(b.eluiBox, 3, "ARTWORK")
+				b.eluiBox.bg:SetAllPoints(b.eluiBox)
+				b.eluiBox.tick = b.eluiBox:CreateTexture(nil, "OVERLAY")
+				b.eluiBox.tick:SetSize(12, 12)
+				b.eluiBox.tick:SetPoint("CENTER", 0, 0)
+				UI.SetIcon(b.eluiBox.tick, "check")
+			end
+			if type(b.eluiBox) == "table" then
+				b.eluiBox:SetShown(box)
+				b.eluiBox.checked = box and item.checked == true
+				b.eluiBox.tick:SetShown(b.eluiBox.checked)
+				b.eluiBox.bg:SetVertexColor(rgba(b.eluiBox.checked and T.accent or T.border))
+				b.eluiBox.tick:SetVertexColor(rgba(T.surface))
+			end
 			b.text:ClearAllPoints()
-			b.text:SetPoint("LEFT", item.icon and 30 or 10, 0)
+			b.text:SetPoint("LEFT", (item.icon or box) and 30 or 10, 0)
 			b.text:SetPoint("RIGHT", -10, 0)
 			U.SetFont(b.text, T.font)
 			if item.font then pcall(b.text.SetFont, b.text, item.font, T.font + 1, "") end -- a font shows itself
@@ -3220,9 +3337,15 @@ function UI.List(stack, opt)
 			f:SetScript("OnUpdate", nil)
 		end
 		for i = n + 1, #f.rows do f.rows[i].item = nil; f.rows[i]:Hide() end
-		if type(opt.empty) == "function" then empty:SetText(opt.empty() or "Nothing here yet.") end
-		empty:SetShown(n == 0)
-		local h = n == 0 and 24 or n * (rowH + 2)
+		-- the function may say false (EverlookUI 49): no line and no room, for a page that shows UI.Empty instead
+		local noLine = false
+		if type(opt.empty) == "function" then
+			local t = opt.empty()
+			noLine = t == false
+			empty:SetText(t or "Nothing here yet.")
+		end
+		empty:SetShown(n == 0 and not noLine)
+		local h = n == 0 and (noLine and 1 or 24) or n * (rowH + 2)
 		if #items > n then
 			f.more = f.more or Text(f, T.fontSmall + 1, T.muted)
 			f.more:ClearAllPoints()
@@ -5787,12 +5910,19 @@ function App:UpdatePageHeader()
 	f.pageTitle:SetWidth(math.max(120, textW))
 	f.pageDesc:SetWidth(math.max(120, textW))
 	f.pageTitle:SetText(s and s.title or "")
-	f.pageDesc:SetText(s and s.desc or "")
-	f.pageDesc:SetShown(s ~= nil and s.desc ~= nil and s.desc ~= "")
+	-- the line under the title may be a function (EverlookUI 48): what is true now, read again when the page refreshes
+	local desc = s and s.desc
+	if type(desc) == "function" then
+		local ok, v = pcall(desc)
+		desc = ok and v ~= nil and tostring(v) or ""
+	end
+	f.pageDescText = desc
+	f.pageDesc:SetText(desc or "")
+	f.pageDesc:SetShown(desc ~= nil and desc ~= "")
 	local off = f.headerOffset or 0
-	local textH = off + 20 + 22 + ((s and s.desc and s.desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
+	local textH = off + 20 + 22 + ((desc and desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
 	-- a page without a description takes only the room its title needs (EverlookUI 23)
-	local hasDesc = s and s.desc and s.desc ~= ""
+	local hasDesc = desc and desc ~= ""
 	local top = math.max(hasDesc and (HEADER_H + off) or 0, textH, ph > 0 and (off + 20 + ph + 12) or 0,
 		bannerH > 0 and (off + 10 + bannerH + 12) or 0)
 	if top ~= f.headerTop then
@@ -7708,6 +7838,8 @@ function UI.OpenHomeAddon(folder, tab)
 	if not (h and h.openAddon) then return false end
 	local ok, r = pcall(h.openAddon, folder, tab)
 	if not ok then report(r) return false end
+	-- its page was drawn already: the tab asked for is run now (EverlookUI 54; before, nothing happened)
+	if r ~= false and tab ~= nil and UI.OpenHomeTab then UI.OpenHomeTab(folder, tab, nil, true) end
 	return r ~= false
 end
 function UI.HomeDungeonsShown()
@@ -8220,6 +8352,7 @@ function UI.HomeView(parent, opts)
 	v.bannerH = 0
 	function v:SetBanner(path)
 		self.bannerH = backdrop:Set(path)
+		self.backdrop = backdrop
 		wash:SetShown(not path)
 		self.onBanner = path and true or nil
 		self:BannerText()
@@ -8527,6 +8660,7 @@ function UI.HomeView(parent, opts)
 	-- lays out the header, the tabs and either what's drawn or the list of rows with the gold button
 	local function layout(rowList, primaryDef, linkDefs, statusText, tabDefs)
 		-- over a banner the status line keeps to the banner's darker left side
+		if v.bannerH > 0 and v.backdrop then v.bannerH = v.backdrop:Fit() end -- as wide as the page is now
 		status:ClearAllPoints()
 		status:SetPoint("TOPLEFT", 38, -36)
 		if v.bannerH > 0 then
@@ -8541,8 +8675,13 @@ function UI.HomeView(parent, opts)
 		local hosted = v.hosted
 		-- tabs
 		local nt = #v.tabDefs
-		strip:SetShown(nt > 0)
-		if nt > 0 then
+		-- one tab, and it is what's drawn: no strip (EverlookUI 53). It could only name the page once more and took a row.
+		local lone = nt == 1 and hosted ~= nil and hosted.tab == 1
+		v.loneTab = lone or nil
+		strip:SetShown(nt > 0 and not lone)
+		if lone then
+			if v.tabs[1] then v.tabs[1]:Hide() end
+		elseif nt > 0 then
 			strip:ClearAllPoints()
 			strip:SetPoint("TOPLEFT", v, "TOPLEFT", 0, -y)
 			strip:SetPoint("RIGHT", v, "RIGHT", 0, 0)
@@ -8579,7 +8718,7 @@ function UI.HomeView(parent, opts)
 			end
 			y = y + HOME_TAB_H + 10
 		end
-		for i = nt + 1, #v.tabs do v.tabs[i]:Hide() end
+		for i = (lone and 1 or nt) + 1, #v.tabs do v.tabs[i]:Hide() end
 		v.contentTop = y
 		content:ClearAllPoints()
 		content:SetPoint("TOPLEFT", v, "TOPLEFT", 0, -y)
@@ -8789,12 +8928,51 @@ function UI.HomeView(parent, opts)
 		if self:IsShown() then draw(self) else self:Show() end -- OnShow draws it
 	end
 	function v:Refresh() draw(self) end
+	UI.homeViews = UI.homeViews or setmetatable({}, { __mode = "k" })
+	UI.homeViews[v] = true
 	v:SetScript("OnShow", function(self) draw(self) end)
 	v:SetScript("OnHide", function(self)
 		self:Release()
 		self.autoFor = nil
 	end)
 	return v
+end
+
+-- The home view that shows `folder`'s page now, and the number of its tab called `label` (EverlookUI 54).
+local function homeTab(folder, label)
+	for v in pairs(UI.homeViews or {}) do
+		if v.folder == folder and v.Run and v:IsVisible() then
+			for i, d in ipairs(v.tabDefs or {}) do
+				if homeValue(d.label) == label then return v, i, d end
+			end
+			return v
+		end
+	end
+end
+-- UI.MarkHomeTab(folder, label): the page of `folder` drawn in the home now shows what its tab `label` shows (a window
+-- with several pages changed its own page). The mark moves and the tab is remembered; nothing is run. False when the
+-- home isn't showing that addon with something drawn, or has no such tab.
+function UI.MarkHomeTab(folder, label)
+	local v, i = homeTab(folder, label)
+	if not (v and i and v.hosted) then return false end
+	if v.hosted.tab ~= i then
+		v.hosted.tab = i
+		v:Remember(i)
+		local ok, err = pcall(v.Paint, v)
+		if not ok then report(err) end
+	end
+	return true
+end
+-- UI.OpenHomeTab(folder, label, fn): while the home shows `folder`'s page, what fn opens (default: what a click on the
+-- tab `label` opens) is drawn there under that tab. True when it ran; false otherwise (the caller opens its window).
+function UI.OpenHomeTab(folder, label, fn, unlessShown)
+	local v, i, d = homeTab(folder, label)
+	if not (v and i) then return false end
+	if unlessShown and v.hosted and v.hosted.tab == i then return true end
+	fn = type(fn) == "function" and fn or d.onClick
+	if type(fn) ~= "function" then return false end
+	v:Run(fn, i)
+	return true
 end
 
 ------------------------------------------------------------------------
