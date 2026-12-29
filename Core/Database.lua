@@ -16,7 +16,7 @@ local U = ns.Util
 local DB = {}
 ns.Database = DB
 
-local SCHEMA = 7
+local SCHEMA = 8
 DB.DEFAULT_PROFILE = "Default"
 DB.SCHEMA = SCHEMA
 
@@ -67,6 +67,18 @@ local MIGRATIONS = {
 		for _, p in pairs(sv.profiles or {}) do
 			local a = type(p) == "table" and type(p.appearance) == "table" and p.appearance
 			if a and a.texture == "lattice" then a.texture = "khalia" end
+		end
+	end,
+	[8] = function(sv)
+		-- 0.12.5: "Whose Renew" (mine | any) went. Your own HoTs run along the top and other players' along the
+		-- bottom (timers.others, on by default). "mine", the old default, was never saved; "any" asked for other
+		-- players' Renew, which the bottom bars show.
+		for _, p in pairs(sv.profiles or {}) do
+			local t = type(p) == "table" and type(p.auras) == "table" and type(p.auras.timers) == "table" and p.auras.timers
+			if t and t.renewSource ~= nil then
+				if t.renewSource == "any" then t.others = true end
+				t.renewSource = nil
+			end
 		end
 	end,
 }

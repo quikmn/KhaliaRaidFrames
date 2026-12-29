@@ -39,10 +39,11 @@ ns.Defaults.auras = {
 			might = true, wisdom = true, kings = true, light = true },
 		extra = {} },
 	missingBuff = true, -- mark players missing your class's long buff (Modules/MissingBuff.lua)
-	-- Timer bars along the top of the frame: Renew on top, Weakened Soul (anyone's) under it. They drain as the
-	-- time runs out. size = thickness in pixels on a 44 pixel high frame (scaled with the frame's height).
-	-- renewSource = "mine" | "any"
-	timers = { ws = true, renew = true, renewSource = "mine", size = 4 },
+	-- Timer bars that drain as the time runs out. Along the top: your own Renew (priests) or Rejuvenation and
+	-- Regrowth (druids), then Weakened Soul (anyone's). Along the bottom (others = true): the same HoTs cast by other
+	-- players. renew / rejuv / regrowth turn a spell off in both places. size = thickness in pixels on a 44 pixel
+	-- high frame (scaled with the frame's height).
+	timers = { ws = true, renew = true, rejuv = true, regrowth = true, others = true, size = 4 },
 	boss    = { enabled = true, size = 20, point = "CENTER", x = 0, y = 0 },
 	defensive = { enabled = true, size = 16, point = "LEFT", x = 2, y = 0 },
 	-- icon: a big icon of the debuff you can dispel in the middle of the frame, edged in its type's colour, pulsing
@@ -224,43 +225,97 @@ local function DebuffInit(size, swipe, stacks, countdown)
 end
 
 ------------------------------------------------------------------------
--- Timer bars (Weakened Soul, Renew)
+-- Timer bars (Renew, Rejuvenation, Regrowth, Weakened Soul)
 ------------------------------------------------------------------------
 -- The bars are aura slots like the icons: the client picks the aura and drains the bar itself
 -- (AuraButton:SetDurationBar), in combat too, where addons can't read other players' aura times. No Lua runs
--- while a bar drains. The aura button is anchored to a plain holder frame of ours (v.wsHolder, v.renewHolder),
--- so a new frame size or thickness only moves the holders and the locked buttons follow.
-A.WS_COLOR    = { 0.78, 0.68, 1.00, 1 } -- pale lavender: not a dispel colour, not green
-A.RENEW_COLOR = { 0.25, 0.92, 0.35, 1 }
+-- while a bar drains. Each aura button is anchored to a plain holder frame of ours (v.timerHolder[row]), so a new
+-- frame size or thickness only moves the holders and the locked buttons follow.
+-- Top stack, from the top edge down: your own Renew, Rejuvenation, Regrowth (only the ones your class casts), then
+-- Weakened Soul. Bottom stack, from the bottom edge up: the same HoTs cast by other players. Rows are fixed: a row
+-- that is on keeps its place while its spell is not up.
+A.WS_COLOR       = { 0.78, 0.68, 1.00, 1 } -- pale lavender: not a dispel colour, not green
+A.RENEW_COLOR    = { 0.25, 0.92, 0.35, 1 } -- green
+A.REJUV_COLOR    = { 1.00, 0.35, 0.78, 1 } -- pink
+A.REGROWTH_COLOR = { 0.10, 0.85, 0.80, 1 } -- teal
 A.TIMER_TRACK = { 0, 0, 0, 0.75 }       -- behind the bar: the part already run out
 A.TIMER_REF_HEIGHT = 44
+A.TIMER_MAX_SHARE = 0.6 -- all bars together cover at most this much of the frame's height; thinner bars beyond that
 
 A.WS_ID = 6788
 A.WS_MAX = 15.5 -- Weakened Soul lasts 15 seconds
--- every spell named Renew in the Forever client (priest ranks 1-10, the Forever and NPC versions)
+-- Every spell of that name in the Forever client (all ranks, the Forever and NPC versions), from ForeverAuras'
+-- scan of the client's spell names (SpellNameData.lua, client build 70374).
 A.RENEW_IDS = { 139, 890, 6074, 6075, 6076, 6077, 6078, 8362, 10927, 10928, 10929, 11640, 22168, 23895, 25058, 25315,
 	27606, 28807, 425268, 425269, 425270, 425271, 425272, 425273, 425274, 425275, 425276, 425277, 438341, 450658,
 	1232734, 1236151, 1289450 }
--- Renew in the client languages, for ranks in your spellbook the list above doesn't have
+A.REJUV_IDS = { 774, 1058, 1430, 2090, 2091, 3627, 8070, 8910, 9839, 9840, 9841, 9842, 9843, 12160, 15981, 20664,
+	20701, 25299, 25972, 27532, 28716, 28722, 28723, 28724, 417057, 417058, 417059, 417060, 417061, 417062, 417063,
+	417064, 417065, 417066, 417068, 1219706, 1219707, 1219708, 1236307, 1242979, 1280564, 1308568, 1310499, 1310502,
+	1317516 }
+-- Regrowth: the heal and the HoT have the same spell ID; only the HoT is an aura, so the bar follows it
+A.REGROWTH_IDS = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858, 16561, 20665, 22373, 22695, 27637, 28744,
+	436937, 436938, 436939, 436940, 436942, 436943, 436944, 436945, 436946, 1306482 }
+-- The names in the client languages, for ranks in your spellbook the lists above don't have
 A.RENEW_NAMES = { "Renew", "Erneuerung", "Rénovation", "Renovar", "Rinnovamento", "Обновление", "恢复", "恢復", "소생" }
+A.REJUV_NAMES = { "Rejuvenation", "Verjüngung", "Récupération", "Rejuvenecimiento", "Ringiovanimento", "Омоложение",
+	"回春术", "回春術", "회복" }
+A.REGROWTH_NAMES = { "Regrowth", "Nachwachsen", "Rétablissement", "Recrecimiento", "Ricrescita", "Восстановление",
+	"愈合", "癒合", "재생" }
+
+-- The HoTs with bars, in stack order. class = who casts it (their own bar sits at the top).
+A.TIMER_HOTS = {
+	{ key = "renew",    slot = "Renew",    class = "PRIEST", color = A.RENEW_COLOR,    ids = A.RENEW_IDS,    names = A.RENEW_NAMES },
+	{ key = "rejuv",    slot = "Rejuv",    class = "DRUID",  color = A.REJUV_COLOR,    ids = A.REJUV_IDS,    names = A.REJUV_NAMES },
+	{ key = "regrowth", slot = "Regrowth", class = "DRUID",  color = A.REGROWTH_COLOR, ids = A.REGROWTH_IDS, names = A.REGROWTH_NAMES },
+}
+A.TIMER_ROWS = { "renew", "rejuv", "regrowth", "ws", "otherRenew", "otherRejuv", "otherRegrowth" }
 
 -- Thickness in pixels for a frame this high: `size` at 44 pixels, scaled, at least 2, at most a quarter of the frame.
-function A.TimerBarPx(size, height)
+-- With `rows` bars on, all of them together stay within TIMER_MAX_SHARE of the frame (1 pixel each at the least).
+function A.TimerBarPx(size, height, rows)
 	height = height or A.TIMER_REF_HEIGHT
 	local px = math.floor((size or 4) * height / A.TIMER_REF_HEIGHT + 0.5)
-	return math.max(2, math.min(px, math.floor(height / 4)))
+	px = math.max(2, math.min(px, math.floor(height / 4)))
+	if rows and rows > 0 then
+		local cap = math.floor(height * A.TIMER_MAX_SHARE)
+		if px * rows > cap then px = math.max(1, math.floor(cap / rows)) end
+	end
+	return px
 end
 
--- The Renew spell IDs, worked out once per aura rebuild (not once per button).
-local renewSet, renewRev
-function A:RenewSet()
-	if renewSet and renewRev == self.rev then return renewSet end
+-- The rows that are on, as { top = { row ids from the top edge }, bottom = { row ids from the bottom edge } }.
+-- Your own bar of a HoT shows only if your class casts it.
+function A.TimerRows(cfg)
+	cfg = cfg or (ns.db and ns.db.auras.timers) or ns.Defaults.auras.timers
+	local _, class = UnitClass("player")
+	local top, bottom = {}, {}
+	for _, h in ipairs(A.TIMER_HOTS) do
+		if cfg[h.key] and h.class == class then top[#top + 1] = h.key end
+	end
+	if cfg.ws then top[#top + 1] = "ws" end
+	if cfg.others then
+		for _, h in ipairs(A.TIMER_HOTS) do
+			if cfg[h.key] then bottom[#bottom + 1] = "other" .. h.slot end
+		end
+	end
+	return { top = top, bottom = bottom }
+end
+
+-- The spell IDs of a HoT, worked out once per aura rebuild (not once per button).
+local hotSets, hotRev = {}, nil
+function A:HotSet(key)
+	if hotRev ~= self.rev then hotSets, hotRev = {}, self.rev end
+	if hotSets[key] then return hotSets[key] end
+	local hot
+	for _, h in ipairs(A.TIMER_HOTS) do if h.key == key then hot = h end end
 	local set = {}
-	for _, id in ipairs(A.RENEW_IDS) do set[id] = true end
-	for _, id in ipairs(self:ResolveSpells(table.concat(A.RENEW_NAMES, ","), true)) do set[id] = true end
-	renewSet, renewRev = set, self.rev
+	for _, id in ipairs(hot.ids) do set[id] = true end
+	for _, id in ipairs(self:ResolveSpells(table.concat(hot.names, ","), true)) do set[id] = true end
+	hotSets[key] = set
 	return set
 end
+function A:RenewSet() return self:HotSet("renew") end
 
 -- Which auras the Weakened Soul bar takes. The game lets addons pick a debuff on a friendly player by spell ID only
 -- when the spell is never secret. Otherwise the bar takes what only Weakened Soul looks like in a group: a debuff
@@ -272,48 +327,75 @@ function A:WeakenedSoulFilters()
 	return { excludeDispelTypes = typed, maxDuration = A.WS_MAX, isFromPlayerOrPlayerPet = true }
 end
 
--- Holders: plain frames at the top of the health bar; created with the button, sized by LayoutTimers.
+-- Holders: plain frames on the health bar, one per row; created with the button, placed by LayoutTimers.
 function A:BuildTimers(btn)
 	local v = btn.visual
-	if not v or v.wsHolder then return end
-	v.wsHolder = CreateFrame("Frame", nil, v.over)
-	v.renewHolder = CreateFrame("Frame", nil, v.over)
-	-- The top edge the aura icons at a TOP point hang from: the health bar's top, moved down below the timer bars.
+	if not v or v.timerHolder then return end
+	v.timerHolder = {}
+	for _, row in ipairs(A.TIMER_ROWS) do v.timerHolder[row] = CreateFrame("Frame", nil, v.over) end
+	v.wsHolder, v.renewHolder = v.timerHolder.ws, v.timerHolder.renew
+	v.timerRowOn = {}
+	-- The edges the aura icons at a TOP or BOTTOM point hang from: the health bar's top and bottom, moved past the
+	-- timer bars.
 	v.topEdge = CreateFrame("Frame", nil, v.over)
 	v.topEdge:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
 	v.topEdge:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
 	v.topEdge:SetHeight(1)
+	v.bottomEdge = CreateFrame("Frame", nil, v.over)
+	v.bottomEdge:SetPoint("BOTTOMLEFT", v.health, "BOTTOMLEFT", 0, 0)
+	v.bottomEdge:SetPoint("BOTTOMRIGHT", v.health, "BOTTOMRIGHT", 0, 0)
+	v.bottomEdge:SetHeight(1)
 end
 
--- What an aura icon at `point` is placed against: below the timer bars for the TOP points, else the health bar.
+-- What an aura icon at `point` is placed against: below the top bars for the TOP points, above the bottom bars for
+-- the BOTTOM points, else the health bar.
 function A.IconAnchor(v, point)
-	if v.topEdge and type(point) == "string" and point:sub(1, 3) == "TOP" then return v.topEdge end
+	if type(point) == "string" then
+		if v.topEdge and point:sub(1, 3) == "TOP" then return v.topEdge end
+		if v.bottomEdge and point:sub(1, 6) == "BOTTOM" then return v.bottomEdge end
+	end
 	return v.health
+end
+
+local function PlaceRow(holder, health, side, y, px)
+	holder:ClearAllPoints()
+	holder:SetPoint(side .. "LEFT", health, side .. "LEFT", 0, y)
+	holder:SetPoint(side .. "RIGHT", health, side .. "RIGHT", 0, y)
+	holder:SetHeight(px)
 end
 
 function A:LayoutTimers(btn)
 	local v = btn.visual
-	if not (v and v.wsHolder) then return end
+	if not (v and v.timerHolder) then return end
 	local cfg = ns.db.auras.timers or ns.Defaults.auras.timers
 	local L = btn.khaliaLayout or ns.db.layouts.party
-	local px = A.TimerBarPx(cfg.size, L.height)
-	local ws, renew = cfg.ws and true or false, cfg.renew and true or false
-	if v.timerPx == px and v.timerRenew == renew and v.timerWS == ws then return end
-	v.timerPx, v.timerRenew, v.timerWS = px, renew, ws
-	local top = cfg.renew and -px or 0 -- Weakened Soul sits under the Renew bar, or at the top when that one is off
-	v.renewHolder:ClearAllPoints()
-	v.renewHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
-	v.renewHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
-	v.renewHolder:SetHeight(px)
-	v.wsHolder:ClearAllPoints()
-	v.wsHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, top)
-	v.wsHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, top)
-	v.wsHolder:SetHeight(px)
-	-- icons at the top move down by the bars that are on, so they don't cover them
-	local shift = ((ws and px or 0) + (renew and px or 0))
+	local rows = A.TimerRows(cfg)
+	local nTop, nBottom = #rows.top, #rows.bottom
+	local px = A.TimerBarPx(cfg.size, L.height, nTop + nBottom)
+	local sig = table.concat(rows.top, ",") .. "|" .. table.concat(rows.bottom, ",")
+	if v.timerPx == px and v.timerSig == sig then return end
+	v.timerPx, v.timerSig = px, sig
+	for k in pairs(v.timerRowOn) do v.timerRowOn[k] = nil end
+	for i, row in ipairs(rows.top) do
+		PlaceRow(v.timerHolder[row], v.health, "TOP", -(i - 1) * px, px)
+		v.timerRowOn[row] = true
+	end
+	for i, row in ipairs(rows.bottom) do
+		PlaceRow(v.timerHolder[row], v.health, "BOTTOM", (i - 1) * px, px)
+		v.timerRowOn[row] = true
+	end
+	-- rows that are off have no slot and draw nothing; their holders wait at the top
+	for _, row in ipairs(A.TIMER_ROWS) do
+		if not v.timerRowOn[row] then PlaceRow(v.timerHolder[row], v.health, "TOP", 0, px) end
+	end
+	-- icons at the top and bottom move past the bars that are on, so they don't cover them
+	local top, bottom = nTop * px, nBottom * px
 	v.topEdge:ClearAllPoints()
-	v.topEdge:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, -shift)
-	v.topEdge:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, -shift)
+	v.topEdge:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, -top)
+	v.topEdge:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, -top)
+	v.bottomEdge:ClearAllPoints()
+	v.bottomEdge:SetPoint("BOTTOMLEFT", v.health, "BOTTOMLEFT", 0, bottom)
+	v.bottomEdge:SetPoint("BOTTOMRIGHT", v.health, "BOTTOMRIGHT", 0, bottom)
 end
 
 -- A dark track the size of the holder with the coloured bar on it. Full until the client drives it, so a client
@@ -910,19 +992,37 @@ function A:BuildContainers(btn)
 		return ok
 	end
 	local T = D.timers
-	if T and T.ws then
-		local f = self:WeakenedSoulFilters()
-		if not timerSlot("timerWS", "HARMFUL", v.wsHolder, A.WS_COLOR, f) and f.isFromPlayerOrPlayerPet then
-			-- a client without the "cast by a player" filter: the bar takes typeless short debuffs from anyone
-			f.isFromPlayerOrPlayerPet = nil
-			timerSlot("timerWS2", "HARMFUL", v.wsHolder, A.WS_COLOR, f)
+	if T then
+		local rows = A.TimerRows(T)
+		local on = {}
+		for _, row in ipairs(rows.top) do on[row] = true end
+		for _, row in ipairs(rows.bottom) do on[row] = true end
+		local H = v.timerHolder
+		-- your own HoTs at the top: "PLAYER" takes only auras you cast
+		for _, h in ipairs(A.TIMER_HOTS) do
+			if on[h.key] then
+				timerSlot("timer" .. h.slot, "HELPFUL|PLAYER", H[h.key], h.color, { includeSpellIDs = self:HotSet(h.key) })
+				anySlot = true
+			end
 		end
-		anySlot = true
-	end
-	if T and T.renew then
-		timerSlot("timerRenew", T.renewSource == "any" and "HELPFUL" or "HELPFUL|PLAYER", v.renewHolder, A.RENEW_COLOR,
-			{ includeSpellIDs = self:RenewSet() })
-		anySlot = true
+		if on.ws then
+			local f = self:WeakenedSoulFilters()
+			if not timerSlot("timerWS", "HARMFUL", H.ws, A.WS_COLOR, f) and f.isFromPlayerOrPlayerPet then
+				-- a client without the "cast by a player" filter: the bar takes typeless short debuffs from anyone
+				f.isFromPlayerOrPlayerPet = nil
+				timerSlot("timerWS2", "HARMFUL", H.ws, A.WS_COLOR, f)
+			end
+			anySlot = true
+		end
+		-- other players' HoTs at the bottom: "!PLAYER" takes only auras you did not cast, so your own never shows
+		-- twice. A client that refuses the filter gets no bottom bar (not one that would take yours as well).
+		for _, h in ipairs(A.TIMER_HOTS) do
+			local row = "other" .. h.slot
+			if on[row] then
+				timerSlot("timerOther" .. h.slot, "HELPFUL|!PLAYER", H[row], h.color, { includeSpellIDs = self:HotSet(h.key) })
+				anySlot = true
+			end
+		end
 	end
 
 	for i, ind in ipairs(D.indicators) do

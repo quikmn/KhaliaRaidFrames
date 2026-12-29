@@ -1,5 +1,13 @@
 # Khalia Raid Frames
 
+## v0.12.5 (2026-12-30)
+- Rejuvenation (pink) and Regrowth (teal) timer bars, like the Renew bar: full when the spell goes on, running down to empty, in combat too. All ranks, and the Forever versions. Regrowth's bar follows its heal-over-time part.
+- Your own HoTs run along the top of the frame, other players' along the bottom. Top, from the edge down: your Renew (priests) or your Rejuvenation and Regrowth (druids), then Weakened Soul. Bottom, from the edge up: Renew, Rejuvenation and Regrowth cast by other players. A spell has the same colour in both places, and your own HoT never shows twice.
+- Each bar keeps its row while its spell is not up. A spell switched off gives its row up and the bars close up.
+- Aura icons placed at the bottom of the frame (bottom left, bottom, bottom right; the debuffs by default) now sit just above the bottom bars. The names and the health text stay where they were and are drawn over the bars.
+- On small frames the bars get thinner, so all of them together cover at most 60 % of the frame's height (2 pixels each on a 20 pixel high frame).
+- Settings under Auras > Timer bars: Renew, Rejuvenation, Regrowth and Weakened Soul on or off, and "Other players' HoTs (bottom)". All on by default. "Whose Renew" is gone; a profile set to "Anyone's" has the bottom bars on. Preview frames show the bottom bars.
+
 ## v0.12.4 (2026-12-29)
 - Aura icons and squares placed at the top of the frame (top left, top, top right) now sit just below the Renew and Weakened Soul bars instead of covering them. They move up again when a bar is switched off. Icons placed elsewhere stay where they were.
 

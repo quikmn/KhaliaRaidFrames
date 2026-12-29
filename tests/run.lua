@@ -2698,7 +2698,8 @@ end
 
 step("timer bars: defaults on; Renew on top and Weakened Soul under it, drain over the time left, clear on removal", function()
 	local D = ns.db.auras.timers
-	check(D.ws == true and D.renew == true and D.renewSource == "mine" and D.size == 4, "defaults")
+	check(D.ws == true and D.renew == true and D.rejuv == true and D.regrowth == true and D.others == true
+		and D.renewSource == nil and D.size == 4, "defaults")
 	MOCK.SetGroup(5, false)
 	MOCK.Fire("GROUP_ROSTER_UPDATE")
 	MOCK.UpdateAllHeaders()
@@ -2764,7 +2765,7 @@ step("timer bars: defaults on; Renew on top and Weakened Soul under it, drain ov
 	MOCK.ApplyAuras("party1")
 end)
 
-step("timer bars: a never-secret Weakened Soul is picked by its ID; other ranks of Renew; mine only versus anyone's", function()
+step("timer bars: a never-secret Weakened Soul is picked by its ID; other ranks of Renew; yours on top, other players' at the bottom", function()
 	local A = ns.Auras
 	MOCK.secrecy[6788] = Enum.SecrecyLevel.NeverSecret
 	Rebuild()
@@ -2786,24 +2787,26 @@ step("timer bars: a never-secret Weakened Soul is picked by its ID; other ranks 
 	for _, id in ipairs({ 139, 6074, 6078, 10929, 25315, 425270 }) do check(set[id], "Renew " .. id .. " missing") end
 	check(not set[774], "Rejuvenation in the Renew set")
 
-	-- someone else's Renew: hidden with "mine", shown with "any"
+	-- someone else's Renew: not on your Renew bar at the top, on the bottom one; yours the other way round
 	btn = ButtonFor("party2")
+	local rn, rnSlot = TimerSlot(btn, "timerRenew")
+	local orn, ornSlot = TimerSlot(btn, "timerOtherRenew")
+	check(rnSlot.filter == "HELPFUL|PLAYER" and ornSlot and ornSlot.filter == "HELPFUL|!PLAYER", "filters "
+		.. rnSlot.filter .. " / " .. tostring(ornSlot and ornSlot.filter))
 	MOCK.auras.party2 = { Renew({ mine = false, spellId = 6078 }) }
-	local rn = TimerSlot(btn, "timerRenew")
 	MOCK.ApplyAuras("party2")
-	check(not rn:IsShown(), "another player's Renew shown with 'mine only'")
-	ns.db.auras.timers.renewSource = "any"
-	Rebuild()
-	local rn2, slot = TimerSlot(btn, "timerRenew")
-	check(slot.filter == "HELPFUL", "any: filter " .. slot.filter)
+	check(not rn:IsShown() and orn:IsShown(), "another player's Renew: top " .. tostring(rn:IsShown()) .. ", bottom " .. tostring(orn:IsShown()))
+	MOCK.auras.party2 = { Renew() }
 	MOCK.ApplyAuras("party2")
-	check(rn2:IsShown(), "another player's Renew not shown with 'any'")
-	-- a Rejuvenation never takes the Renew bar
+	check(rn:IsShown() and not orn:IsShown(), "your Renew shown twice or not at the top")
+	-- both: one bar each
+	MOCK.auras.party2 = { Renew({ mine = false, spellId = 6078 }), Renew() }
+	MOCK.ApplyAuras("party2")
+	check(rn:IsShown() and rn.__aura.mine and orn:IsShown() and not orn.__aura.mine, "yours and another's: wrong bars")
+	-- a Rejuvenation never takes a Renew bar
 	MOCK.auras.party2 = { { spellId = 774, mine = true, duration = 12, expires = MOCK.time + 12 } }
 	MOCK.ApplyAuras("party2")
-	check(not rn2:IsShown(), "Rejuvenation took the Renew bar")
-	ns.db.auras.timers.renewSource = "mine"
-	Rebuild()
+	check(not rn:IsShown() and not orn:IsShown(), "Rejuvenation took a Renew bar")
 	MOCK.auras.party2 = nil
 end)
 
@@ -2858,11 +2861,13 @@ step("timer bars: the settings turn each bar off; Weakened Soul moves to the top
 	for _, w in ipairs(MOCK.widgets) do
 		local t = w.__text
 		if type(t) == "string" and (t:find("Weakened Soul bar", 1, true) or t:find("Renew bar", 1, true)
-			or t == "Whose Renew" or t == "Bar thickness") then found[t] = true end
+			or t:find("Rejuvenation bar", 1, true) or t:find("Regrowth bar", 1, true)
+			or t == "Other players' HoTs (bottom)" or t == "Bar thickness") then found[t] = true end
+		check(t ~= "Whose Renew", "the old Whose Renew setting is still on the page")
 	end
 	local n = 0
 	for _ in pairs(found) do n = n + 1 end
-	check(n >= 4, "options page misses timer bar settings, found " .. n)
+	check(n >= 6, "options page misses timer bar settings, found " .. n)
 	ns.app:Close()
 end)
 
@@ -2889,7 +2894,8 @@ step("timer bars: thickness scales with the frame height, sits on the health bar
 	ns.db.auras.timers.size = 8
 	local rev = A.rev
 	ns:ApplySettingsNow("appearance")
-	check(v.wsHolder.__h == 8 and A.rev == rev, "thickness: " .. tostring(v.wsHolder.__h))
+	-- a priest has 5 rows (Renew, Weakened Soul; three of other players): 8 pixels each would cover too much
+	check(v.wsHolder.__h == A.TimerBarPx(8, 44, 5) and v.wsHolder.__h > 4 and A.rev == rev, "thickness: " .. tostring(v.wsHolder.__h))
 	ns.db.auras.timers.size = 4
 	L.height, L.width = oldH, oldW
 	ns:ApplySettingsNow("layout")
@@ -2903,7 +2909,7 @@ step("timer bars: icons at the top sit below the bars, the others stay put", fun
 	local px = v.renewHolder.__h
 	check(A.IconAnchor(v, "TOPLEFT") == v.topEdge and A.IconAnchor(v, "TOP") == v.topEdge
 		and A.IconAnchor(v, "TOPRIGHT") == v.topEdge, "top icons not on the edge below the bars")
-	check(A.IconAnchor(v, "BOTTOMLEFT") == v.health and A.IconAnchor(v, "LEFT") == v.health
+	check(A.IconAnchor(v, "LEFT") == v.health and A.IconAnchor(v, "RIGHT") == v.health
 		and A.IconAnchor(v, "CENTER") == v.health, "other icons moved")
 	check(v.topEdge.__points.TOPLEFT.rel == v.health and v.topEdge.__points.TOPLEFT.y == -2 * px, "edge not below both bars: "
 		.. tostring(v.topEdge.__points.TOPLEFT.y))
@@ -2960,9 +2966,9 @@ step("timer bars: cost with 40 frames (no per-frame Lua; layout and rebuild time
 		for _ = 1, 10 do Rebuild() end
 		return (os.clock() - t0) / 10
 	end
-	T.ws, T.renew = false, false
+	T.ws, T.renew, T.others = false, false, false
 	local off = rebuildTime()
-	T.ws, T.renew = true, true
+	T.ws, T.renew, T.others = true, true, true
 	local on = rebuildTime()
 	-- the bars' own layout pass for 40 frames (a frame size change)
 	local t0 = os.clock()
@@ -2974,7 +2980,12 @@ step("timer bars: cost with 40 frames (no per-frame Lua; layout and rebuild time
 	local onUpdates = 0
 	for _, b in ipairs(shown) do
 		local v = b.visual
-		for _, f in ipairs({ v.wsHolder, v.renewHolder, (TimerSlot(b, "timerWS")), (TimerSlot(b, "timerRenew")) }) do
+		local list = {}
+		for _, row in ipairs(ns.Auras.TIMER_ROWS) do list[#list + 1] = v.timerHolder[row] end
+		for _, key in ipairs({ "timerWS", "timerRenew", "timerOtherRenew", "timerOtherRejuv", "timerOtherRegrowth" }) do
+			list[#list + 1] = TimerSlot(b, key)
+		end
+		for _, f in ipairs(list) do
 			if f.__scripts.OnUpdate then onUpdates = onUpdates + 1 end
 			if f.timerBar and f.timerBar.__scripts.OnUpdate then onUpdates = onUpdates + 1 end
 		end
@@ -2986,6 +2997,223 @@ step("timer bars: cost with 40 frames (no per-frame Lua; layout and rebuild time
 	MOCK.Fire("GROUP_ROSTER_UPDATE")
 	MOCK.UpdateAllHeaders()
 	MOCK.RunTimers()
+end)
+
+------------------------------------------------------------------------
+-- Timer bars: Rejuvenation and Regrowth; your own HoTs on top, other players' along the bottom
+------------------------------------------------------------------------
+local function Hot(id, extra)
+	local a = { spellId = id, mine = true, fromPlayer = true, duration = 12, expires = MOCK.time + 12 }
+	for k, v in pairs(extra or {}) do a[k] = v end
+	return a
+end
+local function AsClass(class)
+	MOCK.units.player.class = class
+	Rebuild()
+	ns:ApplySettingsNow("layout")
+	MOCK.RunTimers()
+end
+local function Y(f, side) return f.__points[side .. "LEFT"] and f.__points[side .. "LEFT"].y end
+
+step("HoT bars: a druid gets Rejuvenation and Regrowth on top; anyone's HoTs along the bottom, in order", function()
+	local A = ns.Auras
+	AsClass("DRUID")
+	local btn = ButtonFor("party1")
+	local v = btn.visual
+	local H = v.timerHolder
+	local px = H.ws.__h
+	check(px == A.TimerBarPx(4, ns.db.layouts.party.height, 6), "thickness " .. tostring(px))
+	check(not TimerSlot(btn, "timerRenew"), "a druid got a bar for their own Renew")
+	for _, key in ipairs({ "timerRejuv", "timerRegrowth", "timerWS", "timerOtherRenew", "timerOtherRejuv", "timerOtherRegrowth" }) do
+		check(TimerSlot(btn, key), key .. " missing")
+	end
+	-- top: Rejuvenation, Regrowth, Weakened Soul from the top edge down
+	check(Y(H.rejuv, "TOP") == 0 and Y(H.regrowth, "TOP") == -px and Y(H.ws, "TOP") == -2 * px, ("top order %s %s %s")
+		:format(tostring(Y(H.rejuv, "TOP")), tostring(Y(H.regrowth, "TOP")), tostring(Y(H.ws, "TOP"))))
+	-- bottom: Renew, Rejuvenation, Regrowth from the bottom edge up, on the health bar
+	check(H.otherRenew.__points.BOTTOMLEFT.rel == v.health and Y(H.otherRenew, "BOTTOM") == 0
+		and Y(H.otherRejuv, "BOTTOM") == px and Y(H.otherRegrowth, "BOTTOM") == 2 * px, "bottom order")
+	check(H.otherRejuv.__h == px and H.otherRegrowth.__h == px, "bottom bars not the same thickness")
+	-- one colour per spell, the same in both stacks, and none like another
+	local rj, rjSlot = TimerSlot(btn, "timerRejuv")
+	local orj, orjSlot = TimerSlot(btn, "timerOtherRejuv")
+	local rg = TimerSlot(btn, "timerRegrowth")
+	local org, orgSlot = TimerSlot(btn, "timerOtherRegrowth")
+	local function col(b) return { b.timerBar:GetStatusBarColor() } end
+	local function same(a, b) return math.abs(a[1] - b[1]) + math.abs(a[2] - b[2]) + math.abs(a[3] - b[3]) < 1e-6 end
+	local function far(a, b) return math.abs(a[1] - b[1]) + math.abs(a[2] - b[2]) + math.abs(a[3] - b[3]) > 0.5 end
+	check(same(col(rj), col(orj)) and same(col(rg), col(org)), "a spell has two colours")
+	local cs = { A.RENEW_COLOR, A.REJUV_COLOR, A.REGROWTH_COLOR, A.WS_COLOR }
+	for i = 1, #cs do for j = i + 1, #cs do check(far(cs[i], cs[j]), "colours " .. i .. " and " .. j .. " too alike") end end
+	check(rjSlot.filter == "HELPFUL|PLAYER" and orjSlot.filter == "HELPFUL|!PLAYER" and orgSlot.filter == "HELPFUL|!PLAYER", "filters")
+
+	-- yours on top, another druid's at the bottom; both drain
+	MOCK.auras.party1 = { Hot(9841), Hot(9858, { mine = false, duration = 21, expires = MOCK.time + 21 }) }
+	MOCK.ApplyAuras("party1")
+	check(rj:IsShown() and not orj:IsShown(), "your Rejuvenation: top " .. tostring(rj:IsShown()) .. ", bottom " .. tostring(orj:IsShown()))
+	check(org:IsShown() and not rg:IsShown(), "another druid's Regrowth not at the bottom only")
+	check(math.abs(MOCK.BarFill(rj.timerBar) - 1) < 1e-6 and math.abs(MOCK.BarFill(org.timerBar) - 1) < 1e-6, "not full")
+	MOCK.time = MOCK.time + 6
+	check(math.abs(MOCK.BarFill(rj.timerBar) - 0.5) < 1e-6, "Rejuvenation not half way: " .. MOCK.BarFill(rj.timerBar))
+	check(math.abs(MOCK.BarFill(org.timerBar) - 15 / 21) < 1e-6, "Regrowth not draining: " .. MOCK.BarFill(org.timerBar))
+	-- your Regrowth refreshes the top bar; the other's stays at the bottom
+	MOCK.auras.party1 = { Hot(9841, { expires = MOCK.time + 6 }), Hot(9858, { duration = 21, expires = MOCK.time + 21 }),
+		Hot(9858, { mine = false, duration = 21, expires = MOCK.time + 15 }) }
+	MOCK.ApplyAuras("party1")
+	check(rg:IsShown() and rg.__aura.mine and org:IsShown() and not org.__aura.mine, "both Regrowths: wrong bars")
+	MOCK.auras.party1 = {}
+	MOCK.ApplyAuras("party1")
+	check(not (rj:IsShown() or rg:IsShown() or orj:IsShown() or org:IsShown()), "bars stay after the HoTs end")
+
+	-- every rank is in its set and the sets don't mix
+	local rej, reg = A:HotSet("rejuv"), A:HotSet("regrowth")
+	for _, id in ipairs({ 774, 1058, 9841, 25299, 417057 }) do check(rej[id], "Rejuvenation " .. id .. " missing") end
+	for _, id in ipairs({ 8936, 8941, 9858, 436937 }) do check(reg[id], "Regrowth " .. id .. " missing") end
+	check(not rej[8936] and not reg[774] and not rej[139] and not A:RenewSet()[774], "sets mix")
+	-- a Healing Touch (no HoT) or another buff takes no bar
+	MOCK.auras.party1 = { Hot(9889), Hot(10157, { mine = false }) }
+	MOCK.ApplyAuras("party1")
+	check(not (rj:IsShown() or rg:IsShown() or orj:IsShown() or org:IsShown()), "another buff took a HoT bar")
+	MOCK.auras.party1 = nil
+	AsClass("PRIEST")
+	check(TimerSlot(ButtonFor("party1"), "timerRenew") and not TimerSlot(ButtonFor("party1"), "timerRejuv"), "priest rows")
+	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("HoT bars: a spell or the bottom stack turned off; the others close up; bottom icons follow", function()
+	local A, T = ns.Auras, ns.db.auras.timers
+	AsClass("DRUID")
+	local v = ButtonFor("party1").visual
+	local H = v.timerHolder
+	local px = H.ws.__h
+	check(A.IconAnchor(v, "BOTTOMLEFT") == v.bottomEdge and A.IconAnchor(v, "BOTTOM") == v.bottomEdge
+		and A.IconAnchor(v, "BOTTOMRIGHT") == v.bottomEdge, "bottom icons not on the edge above the bars")
+	check(v.bottomEdge.__points.BOTTOMLEFT.rel == v.health and Y(v.bottomEdge, "BOTTOM") == 3 * px, "bottom edge "
+		.. tostring(Y(v.bottomEdge, "BOTTOM")))
+	check(Y(v.topEdge, "TOP") == -3 * px, "top edge " .. tostring(Y(v.topEdge, "TOP")))
+	-- the debuff row (bottom left by default) hangs from the bottom edge
+	local deb
+	for _, c in ipairs(ButtonFor("party1").auraContainers) do
+		if c.__groups and c.__groups.debuffs then deb = c end
+	end
+	check(deb and deb.__points.BOTTOMLEFT and deb.__points.BOTTOMLEFT.rel == v.bottomEdge, "debuffs not above the bottom bars")
+
+	-- Rejuvenation off: Regrowth takes its place in both stacks
+	T.rejuv = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	px = H.ws.__h
+	check(not TimerSlot(ButtonFor("party1"), "timerRejuv") and not TimerSlot(ButtonFor("party1"), "timerOtherRejuv"), "Rejuvenation still built")
+	check(Y(H.regrowth, "TOP") == 0 and Y(H.ws, "TOP") == -px, "top did not close up")
+	check(Y(H.otherRenew, "BOTTOM") == 0 and Y(H.otherRegrowth, "BOTTOM") == px, "bottom did not close up")
+	check(Y(v.bottomEdge, "BOTTOM") == 2 * px and Y(v.topEdge, "TOP") == -2 * px, "edges")
+	-- Renew off as well: Regrowth at the very bottom
+	T.renew = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	px = H.ws.__h
+	check(Y(H.otherRegrowth, "BOTTOM") == 0 and Y(v.bottomEdge, "BOTTOM") == px, "Regrowth not at the very bottom")
+	-- the bottom stack off: no slots, icons back on the bottom edge
+	T.renew, T.rejuv, T.others = true, true, false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	local btn = ButtonFor("party1")
+	check(not TimerSlot(btn, "timerOtherRenew") and not TimerSlot(btn, "timerOtherRejuv") and not TimerSlot(btn, "timerOtherRegrowth"),
+		"bottom slots still built")
+	check(TimerSlot(btn, "timerRejuv") and TimerSlot(btn, "timerRegrowth"), "top went with the bottom")
+	check(Y(v.bottomEdge, "BOTTOM") == 0, "bottom edge not back down: " .. tostring(Y(v.bottomEdge, "BOTTOM")))
+	-- and back
+	T.others = true
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	px = H.ws.__h
+	check(TimerSlot(ButtonFor("party1"), "timerOtherRejuv") and Y(v.bottomEdge, "BOTTOM") == 3 * px, "not back")
+	AsClass("PRIEST")
+	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("HoT bars: at 20 pixels high the bars thin out and no icon covers a bar", function()
+	local A, T = ns.Auras, ns.db.auras.timers
+	local L = ns.db.layouts.party
+	local oldH = L.height
+	AsClass("DRUID")
+	local btn = ButtonFor("party1")
+	local v = btn.visual
+	for _, case in ipairs({ { 20, 4 }, { 20, 10 }, { 16, 10 }, { 34, 10 } }) do
+		L.height, T.size = case[1], case[2]
+		ns:ApplySettingsNow("layout")
+		MOCK.RunTimers()
+		local px = v.timerHolder.ws.__h
+		local total = 6 * px
+		check(px >= 1 and total <= math.floor(case[1] * A.TIMER_MAX_SHARE), ("height %d size %d: %d px bars, %d in all")
+			:format(case[1], case[2], px, total))
+		-- top icons start below the lowest top bar, bottom icons above the highest bottom bar
+		local lowestTop = -Y(v.timerHolder.ws, "TOP") + px
+		local highestBottom = Y(v.timerHolder.otherRegrowth, "BOTTOM") + px
+		check(-Y(v.topEdge, "TOP") >= lowestTop and Y(v.bottomEdge, "BOTTOM") >= highestBottom,
+			("height %d: edges %d / %d, bars to %d / %d"):format(case[1], Y(v.topEdge, "TOP"), Y(v.bottomEdge, "BOTTOM"), lowestTop, highestBottom))
+		check(btn:GetHeight() == case[1], "frame height changed")
+	end
+	L.height, T.size = 20, 4
+	ns:ApplySettingsNow("layout")
+	MOCK.RunTimers()
+	check(v.timerHolder.ws.__h == 2, "20 px default: " .. v.timerHolder.ws.__h)
+	L.height, T.size = oldH, 4
+	AsClass("PRIEST")
+	check(v.timerHolder.ws.__h == A.TimerBarPx(4, oldH, 5), "not back")
+end)
+
+step("HoT bars: preview frames show the bottom bars and follow the settings", function()
+	local T = ns.db.auras.timers
+	local function count()
+		local top, bottom = 0, 0
+		for _, w in ipairs(MOCK.widgets) do
+			if w.fake and w:IsVisible() then
+				for row, f in pairs(w.visual.fakeTimer) do
+					if f:IsVisible() then
+						if row:sub(1, 5) == "other" then bottom = bottom + 1 else top = top + 1 end
+					end
+				end
+			end
+		end
+		return top, bottom
+	end
+	ns.TestMode:Start(20)
+	local top, bottom = count()
+	check(top > 0 and bottom > 0, ("preview: %d top, %d bottom bars"):format(top, bottom))
+	local kinds = {}
+	for _, w in ipairs(MOCK.widgets) do
+		if w.fake and w:IsVisible() then
+			for row, f in pairs(w.visual.fakeTimer) do if f:IsVisible() then kinds[row] = true end end
+		end
+	end
+	check(kinds.otherRejuv and kinds.otherRegrowth and kinds.otherRenew, "preview misses a bottom bar")
+	T.others = false
+	ns.TestMode:Relayout()
+	top, bottom = count()
+	check(bottom == 0 and top > 0, "preview: bottom bars with the stack off")
+	T.others = true
+	T.rejuv = false
+	ns.TestMode:Relayout()
+	kinds = {}
+	for _, w in ipairs(MOCK.widgets) do
+		if w.fake and w:IsVisible() then
+			for row, f in pairs(w.visual.fakeTimer) do if f:IsVisible() then kinds[row] = true end end
+		end
+	end
+	check(not kinds.otherRejuv and kinds.otherRegrowth, "preview: Rejuvenation shown while off")
+	T.rejuv = true
+	ns.TestMode:Stop()
+end)
+
+step("HoT bars: settings saved with \"Whose Renew\" upgrade", function()
+	local sv = { schema = 7, profiles = { A = { auras = { timers = { renewSource = "any" } } },
+		B = { auras = { timers = { renewSource = "mine", size = 6 } } }, C = {} }, chars = {} }
+	ns.Database:Migrate(sv)
+	check(sv.schema == ns.Database.SCHEMA, "schema not bumped")
+	local a, b = sv.profiles.A.auras.timers, sv.profiles.B.auras.timers
+	check(a.renewSource == nil and a.others == true, "any: others not on")
+	check(b.renewSource == nil and b.others == nil and b.size == 6, "mine: wrong")
 end)
 
 step("logout strips defaults", function()

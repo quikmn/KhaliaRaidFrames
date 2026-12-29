@@ -375,7 +375,11 @@ local function plain(v) if isSecret(v) then return rawget(v, "__real") end retur
 local function slotTakes(filter, cand, a)
 	local harmful = (filter or ""):find("HARMFUL") ~= nil
 	if harmful ~= (a.harmful and true or false) then return false end
-	if (filter or ""):find("PLAYER") and not a.mine then return false end
+	-- "PLAYER": cast by you; "!PLAYER": not cast by you (a leading "!" negates a filter)
+	for tok in (filter or ""):gmatch("[^|]+") do
+		if tok == "PLAYER" and not a.mine then return false end
+		if tok == "!PLAYER" and a.mine then return false end
+	end
 	cand = cand or {}
 	if cand.includeSpellIDs then
 		if harmful and MOCK.combat then

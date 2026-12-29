@@ -172,19 +172,25 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 	W.Toggle(s, Bind("auras.buffs.swipe", "auras", { label = "Time left as a swipe", keywords = { "cooldown", "spiral", "timer", "duration" }, disabled = noBuffs }))
 	Pos(s, "auras.buffs", true, noBuffs)
 
-	W.Header(s, "Timer bars", "Bands along the top of the frame that run down as the time passes, in combat too.",
-		{ "weakened soul", "renew", "bar", "band", "timer", "duration", "shield", "hot" })
-	local noTimers = function() local T = ns.db.auras.timers; return not ns.db.auras.enabled or not (T.ws or T.renew) end
+	W.Header(s, "Timer bars", "Bands along the top and bottom of the frame that run down as the time passes, in combat too.",
+		{ "weakened soul", "renew", "rejuvenation", "regrowth", "bar", "band", "timer", "duration", "shield", "hot" })
+	local noTimers = function()
+		local T = ns.db.auras.timers
+		return not ns.db.auras.enabled or not (T.ws or ((T.renew or T.rejuv or T.regrowth)))
+	end
+	W.Note(s, "Your own Renew (priests) or Rejuvenation and Regrowth (druids) run along the top, with Weakened Soul under them. Other players' run along the bottom, in the same colours.", T.muted)
+	W.Toggle(s, Bind("auras.timers.renew", "auras", { label = "Renew bar (green)", disabled = Off() }))
+	W.Toggle(s, Bind("auras.timers.rejuv", "auras", { label = "Rejuvenation bar (pink)", disabled = Off() }))
+	W.Toggle(s, Bind("auras.timers.regrowth", "auras", { label = "Regrowth bar (teal)", disabled = Off() }))
 	W.Toggle(s, Bind("auras.timers.ws", "auras", {
-		label = "Weakened Soul bar (lavender, under Renew)",
+		label = "Weakened Soul bar (lavender, under your HoTs)",
 		desc = "Anyone's Weakened Soul: it stops your Power Word: Shield whoever put it there.",
 		disabled = Off(),
 	}))
-	W.Toggle(s, Bind("auras.timers.renew", "auras", { label = "Renew bar (green, at the top)", disabled = Off() }))
-	W.Dropdown(s, Bind("auras.timers.renewSource", "auras", {
-		label = "Whose Renew",
-		items = { { value = "mine", text = "Mine only" }, { value = "any", text = "Anyone's" } },
-		disabled = Off("timers.renew"),
+	W.Toggle(s, Bind("auras.timers.others", "auras", {
+		label = "Other players' HoTs (bottom)",
+		desc = "Renew, Rejuvenation and Regrowth cast by other players, along the bottom of the frame. Only the spells turned on above.",
+		disabled = Off(),
 	}))
 	W.Slider(s, Bind("auras.timers.size", "appearance", { label = "Bar thickness", min = 2, max = 10, step = 1, disabled = noTimers }))
 	W.Note(s, "In pixels on a 44 pixel high frame; smaller and larger frames get thinner and thicker bars.", T.muted)

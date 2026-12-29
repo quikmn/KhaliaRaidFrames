@@ -38,6 +38,12 @@ local function FakeData(i)
 		renewLeft = 0.25 + ((i * 0.23) % 0.7), -- how much of the Renew bar is left
 		ws = (i % 3 == 1),                     -- Weakened Soul (shielded a moment ago)
 		wsLeft = 0.2 + ((i * 0.31) % 0.75),
+		-- other players' HoTs: how much of each bar is left, nil where that HoT is not up
+		others = {
+			otherRenew = (i % 4 == 1) and 0.3 + ((i * 0.17) % 0.6) or nil,
+			otherRejuv = (i % 2 == 1) and 0.2 + ((i * 0.29) % 0.75) or nil,
+			otherRegrowth = (i % 3 ~= 1) and 0.15 + ((i * 0.41) % 0.8) or nil,
+		},
 		debuff = (i % 5 == 2),
 		leader = (i == 1),
 		group = math.floor((i - 1) / 5) + 1,
@@ -70,7 +76,7 @@ local function MakeFake(i)
 	big.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	big:Hide()
 	v.fakeDispelIcon = big
-	-- the Weakened Soul and Renew timer bars, part run out
+	-- the timer bars, part run out: one per row (see Auras.TimerRows)
 	local function timer(holder, color)
 		local f = CreateFrame("Frame", nil, holder)
 		f:SetAllPoints()
@@ -78,8 +84,13 @@ local function MakeFake(i)
 		f:Hide()
 		return f
 	end
-	v.fakeWS = timer(v.wsHolder, ns.Auras.WS_COLOR)
-	v.fakeRenew = timer(v.renewHolder, ns.Auras.RENEW_COLOR)
+	local Au = ns.Auras
+	v.fakeTimer = { ws = timer(v.timerHolder.ws, Au.WS_COLOR) }
+	for _, h in ipairs(Au.TIMER_HOTS) do
+		v.fakeTimer[h.key] = timer(v.timerHolder[h.key], h.color)
+		v.fakeTimer["other" .. h.slot] = timer(v.timerHolder["other" .. h.slot], h.color)
+	end
+	v.fakeWS, v.fakeRenew = v.fakeTimer.ws, v.fakeTimer.renew
 	btn.data = FakeData(i)
 	btn.index = i
 	fakes[i] = btn
@@ -202,12 +213,18 @@ local function Render(btn)
 	else
 		big:Hide()
 	end
-	local T = D.timers or {}
+	-- the bars of the rows that are on: your own HoT where d.hot, Weakened Soul where d.ws, other players' HoTs
+	-- on their own frames (d.others)
 	local alive = D.enabled and not d.dead and not d.offline
-	v.fakeWS.bar:SetValue(d.wsLeft)
-	v.fakeWS:SetShown(alive and T.ws and d.ws and true or false)
-	v.fakeRenew.bar:SetValue(d.renewLeft)
-	v.fakeRenew:SetShown(alive and T.renew and d.hot and true or false)
+	local on = v.timerRowOn or {}
+	for row, f in pairs(v.fakeTimer) do
+		local up
+		if row == "ws" then up, f.left = d.ws, d.wsLeft
+		elseif row:sub(1, 5) == "other" then up, f.left = d.others[row] ~= nil, d.others[row]
+		else up, f.left = d.hot, row == "regrowth" and d.renewLeft * 0.6 or d.renewLeft end
+		f.bar:SetValue(f.left or 1)
+		f:SetShown(alive and on[row] and up and true or false)
+	end
 	if showDispel then
 		local col = D.dispel.colors[d.dispel] or { 1, 1, 1, 1 }
 		v.fakeDispel:SetColor(col[1], col[2], col[3], 1)
