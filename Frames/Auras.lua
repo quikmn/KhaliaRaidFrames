@@ -278,6 +278,17 @@ function A:BuildTimers(btn)
 	if not v or v.wsHolder then return end
 	v.wsHolder = CreateFrame("Frame", nil, v.over)
 	v.renewHolder = CreateFrame("Frame", nil, v.over)
+	-- The top edge the aura icons at a TOP point hang from: the health bar's top, moved down below the timer bars.
+	v.topEdge = CreateFrame("Frame", nil, v.over)
+	v.topEdge:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
+	v.topEdge:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
+	v.topEdge:SetHeight(1)
+end
+
+-- What an aura icon at `point` is placed against: below the timer bars for the TOP points, else the health bar.
+function A.IconAnchor(v, point)
+	if v.topEdge and type(point) == "string" and point:sub(1, 3) == "TOP" then return v.topEdge end
+	return v.health
 end
 
 function A:LayoutTimers(btn)
@@ -286,8 +297,9 @@ function A:LayoutTimers(btn)
 	local cfg = ns.db.auras.timers or ns.Defaults.auras.timers
 	local L = btn.khaliaLayout or ns.db.layouts.party
 	local px = A.TimerBarPx(cfg.size, L.height)
-	if v.timerPx == px and v.timerRenew == (cfg.renew and true or false) then return end
-	v.timerPx, v.timerRenew = px, cfg.renew and true or false
+	local ws, renew = cfg.ws and true or false, cfg.renew and true or false
+	if v.timerPx == px and v.timerRenew == renew and v.timerWS == ws then return end
+	v.timerPx, v.timerRenew, v.timerWS = px, renew, ws
 	local top = cfg.renew and -px or 0 -- Weakened Soul sits under the Renew bar, or at the top when that one is off
 	v.renewHolder:ClearAllPoints()
 	v.renewHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
@@ -297,6 +309,11 @@ function A:LayoutTimers(btn)
 	v.wsHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, top)
 	v.wsHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, top)
 	v.wsHolder:SetHeight(px)
+	-- icons at the top move down by the bars that are on, so they don't cover them
+	local shift = ((ws and px or 0) + (renew and px or 0))
+	v.topEdge:ClearAllPoints()
+	v.topEdge:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, -shift)
+	v.topEdge:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, -shift)
 end
 
 -- A dark track the size of the holder with the coloured bar on it. Full until the client drives it, so a client
@@ -598,7 +615,7 @@ end
 local function AddGroupContainer(btn, key, filter, cfg, init, sortMethod, lists, listedFilter, mainExtra)
 	local c = NewContainer(btn)
 	c:ClearAllPoints()
-	c:SetPoint(cfg.point, btn.visual.health, cfg.point, cfg.x or 0, cfg.y or 0)
+	c:SetPoint(cfg.point, A.IconAnchor(btn.visual, cfg.point), cfg.point, cfg.x or 0, cfg.y or 0)
 	ConfigureFlow(c, cfg.point, cfg.grow)
 	if lists.show then
 		AddGroup(c, key .. "Listed", listedFilter, cfg.max, init, sortMethod, { includeSpellIDs = lists.show }, 1)
@@ -861,7 +878,7 @@ function A:BuildContainers(btn)
 			initializeFrame = function(b)
 				IconInit(cfg.size, true, true, D.countdown)(b)
 				b:ClearAllPoints()
-				b:SetPoint(cfg.point, v.health, cfg.point, cfg.x, cfg.y)
+				b:SetPoint(cfg.point, A.IconAnchor(v, cfg.point), cfg.point, cfg.x, cfg.y)
 			end,
 		})
 		anySlot = true
@@ -877,7 +894,7 @@ function A:BuildContainers(btn)
 			initializeFrame = function(b)
 				IconInit(cfg.size, true, false, D.countdown)(b)
 				b:ClearAllPoints()
-				b:SetPoint(cfg.point, v.health, cfg.point, cfg.x, cfg.y)
+				b:SetPoint(cfg.point, A.IconAnchor(v, cfg.point), cfg.point, cfg.x, cfg.y)
 			end,
 		})
 		anySlot = true
@@ -920,7 +937,7 @@ function A:BuildContainers(btn)
 				initializeFrame = function(b)
 					init(b)
 					b:ClearAllPoints()
-					b:SetPoint(ind.point, v.health, ind.point, ind.x or 0, ind.y or 0)
+					b:SetPoint(ind.point, A.IconAnchor(v, ind.point), ind.point, ind.x or 0, ind.y or 0)
 				end,
 			})
 			anySlot = true

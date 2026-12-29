@@ -2897,6 +2897,31 @@ step("timer bars: thickness scales with the frame height, sits on the health bar
 	check(v.wsHolder.__h == A.TimerBarPx(4, oldH), "not back to the default")
 end)
 
+step("timer bars: icons at the top sit below the bars, the others stay put", function()
+	local A, T = ns.Auras, ns.db.auras.timers
+	local v = ButtonFor("party1").visual
+	local px = v.renewHolder.__h
+	check(A.IconAnchor(v, "TOPLEFT") == v.topEdge and A.IconAnchor(v, "TOP") == v.topEdge
+		and A.IconAnchor(v, "TOPRIGHT") == v.topEdge, "top icons not on the edge below the bars")
+	check(A.IconAnchor(v, "BOTTOMLEFT") == v.health and A.IconAnchor(v, "LEFT") == v.health
+		and A.IconAnchor(v, "CENTER") == v.health, "other icons moved")
+	check(v.topEdge.__points.TOPLEFT.rel == v.health and v.topEdge.__points.TOPLEFT.y == -2 * px, "edge not below both bars: "
+		.. tostring(v.topEdge.__points.TOPLEFT.y))
+	T.renew = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(v.topEdge.__points.TOPLEFT.y == -px, "edge not below the one bar")
+	T.ws = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(v.topEdge.__points.TOPLEFT.y == 0, "edge not at the top with no bars")
+	T.ws, T.renew = true, true
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(v.topEdge.__points.TOPLEFT.y == -2 * px, "not back")
+	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("timer bars: preview frames show them, and follow the settings", function()
 	local function count()
 		local ws, rn = 0, 0

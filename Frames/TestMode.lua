@@ -178,12 +178,12 @@ local function Render(btn)
 	local deb = D.debuffs
 	v.fakeDebuff:SetSize(deb.size, deb.size)
 	v.fakeDebuff:ClearAllPoints()
-	v.fakeDebuff:SetPoint(deb.point, v.health, deb.point, deb.x, deb.y)
+	v.fakeDebuff:SetPoint(deb.point, ns.Auras.IconAnchor(v, deb.point), deb.point, deb.x, deb.y)
 	v.fakeDebuff:SetShown(D.enabled and deb.enabled and d.debuff and not d.dead and not d.offline)
 	local hot = D.buffs
 	v.fakeHot:SetSize(hot.size, hot.size)
 	v.fakeHot:ClearAllPoints()
-	v.fakeHot:SetPoint(hot.point, v.health, hot.point, hot.x, hot.y)
+	v.fakeHot:SetPoint(hot.point, ns.Auras.IconAnchor(v, hot.point), hot.point, hot.x, hot.y)
 	v.fakeHot:SetShown(D.enabled and hot.enabled and d.hot and not d.dead and not d.offline)
 	local showDispel = D.enabled and D.dispel.enabled and d.dispel and not d.dead and not d.offline
 	local style = D.dispel.style

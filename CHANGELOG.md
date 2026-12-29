@@ -1,5 +1,8 @@
 # Khalia Raid Frames
 
+## v0.12.4 (2026-12-29)
+- Aura icons and squares placed at the top of the frame (top left, top, top right) now sit just below the Renew and Weakened Soul bars instead of covering them. They move up again when a bar is switched off. Icons placed elsewhere stay where they were.
+
 ## v0.12.3 (2026-12-29)
 - Timer bars swapped: Renew in green at the very top, Weakened Soul in lavender right under it.
 - The bars are 1 pixel thinner: 4 pixels on a 44 pixel high frame (3 on 40-player raid frames). A thickness you set yourself is kept.
