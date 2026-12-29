@@ -156,6 +156,8 @@ function impl:SetFont() return true end
 function impl:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
 function impl:SetText(t) self.__text = t end
 function impl:GetText() return self.__text end
+function impl:SetTextColor(r, g, b, a) self.__textColor = { r, g, b, a or 1 } end
+function impl:GetTextColor() local c = self.__textColor or { 1, 1, 1, 1 }; return c[1], c[2], c[3], c[4] end
 function impl:SetValue(v) self.__value = v end
 function impl:GetValue() return self.__value end
 function impl:SetMinMaxValues(a, b) self.__min, self.__max = a, b end
@@ -637,6 +639,11 @@ SetOverrideBindingClick = function(_, _, key, buttonName)
 	if MOCK.combat then error("ADDON_ACTION_BLOCKED: SetOverrideBindingClick in combat", 2) end
 	MOCK.bindings[key] = buttonName
 end
+MOCK.addonMessages = {}
+C_ChatInfo = {
+	RegisterAddonMessagePrefix = function() return 0 end,
+	SendAddonMessage = function(prefix, text, channel) table.insert(MOCK.addonMessages, { prefix = prefix, text = text, channel = channel }); return 0 end,
+}
 MOCK.summons = {}
 C_IncomingSummon = {
 	HasIncomingSummon = function(u) return MOCK.summons[u] ~= nil end,

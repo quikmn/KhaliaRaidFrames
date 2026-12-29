@@ -1,6 +1,10 @@
 # Khalia Raid Frames
 
-## v0.12.1 (2026-12-25)
+## v0.12.1 (2026-12-29)
+- A dead player being resurrected shows "Rezzing" in green and the rez icon on their frame while the spell is cast. Once the rez has landed it shows "Rez pending" until they accept it (or the offer runs out after 60 seconds). Before, the frames only asked the game, which on Forever never says so for other players' rezzes, so nothing showed.
+- Your Khalia tells the other Khalia users in the group exactly who you are rezzing (also through click-casting, a mouseover or a corpse), with a short addon message sent only for rez casts. From players without Khalia the frames take the player the caster has targeted. Resurrection, Redemption, Ancestral Spirit, Rebirth and Jumper Cables, in any client language.
+- The mark goes when the cast stops, fails or is interrupted, when the player comes back to life, or a moment after the cast should have ended.
+- Setting: Appearance > Icons > "Resurrection being cast (Rezzing)", on by default. Preview frames show one player being rezzed.
 - Lighter in a raid: what another player's spell costs is asked from the game once, not at every one of their casts (your own casts are still asked every time).
 - New first page, "Now", in the settings and on Khalia's page in /edb: the layout in use, your group and profile, and the three layouts drawn small with the frame sizes and arrangement they have now.
 - Khalia's page in /edb says the layout in use under its name ("Party of 5: Party, 116 x 48, players in columns"), has every page as a tab (Hover-casting and Profiles were missing) and a "Preview frames" button at the top.

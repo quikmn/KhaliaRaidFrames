@@ -28,6 +28,7 @@ local function FakeData(i)
 		hp = (i % 7 == 0) and 0 or (i % 8 == 3) and 18 or (35 + (i * 37) % 66),
 		power = 40 + (i * 13) % 60,
 		dead = (i % 7 == 0),
+		rezzing = (i == 14), -- a resurrection being cast on them
 		offline = (i == 12),
 		outOfRange = (i % 6 == 4),
 		dispel = DISPELS[(i - 1) % #DISPELS + 1],
@@ -123,8 +124,15 @@ local function Render(btn)
 	local dim = A.dimWhenGone and (d.dead or d.offline) and 0.55 or 1
 	if A.nameClassColor then v.name:SetTextColor(r * dim, g * dim, b * dim) else v.name:SetTextColor(dim, dim, dim) end
 
+	local rezzing = d.dead and d.rezzing and A.rezStatus ~= false and not d.offline
+	v.status:SetTextColor(1, 1, 1)
+	v.rez:SetAlpha(1)
+	v.rez:SetShown(rezzing and true or false)
 	if d.offline then
 		v.status:SetText(PLAYER_OFFLINE or "Offline"); v.status:Show(); v.healthText:Hide()
+	elseif rezzing then
+		local c = ns.Buttons.REZ_COLOR.casting
+		v.status:SetText(ns.Buttons.REZ_TEXT.casting); v.status:SetTextColor(c[1], c[2], c[3]); v.status:Show(); v.healthText:Hide()
 	elseif d.dead then
 		v.status:SetText(DEAD or "Dead"); v.status:Show(); v.healthText:Hide()
 	else

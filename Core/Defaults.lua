@@ -113,6 +113,7 @@ ns.Defaults = {
 		raidIcon = true,  raidIconSize = 14, raidIconPoint = "TOP",
 		readyCheck = true,
 		summonIcon = true,
+		rezStatus = true,              -- "Rezzing" and the rez icon on a dead player while a resurrection is cast on them
 		dimWhenGone = true,            -- grey/red tint for offline and dead players
 		hideDamagerIcon = true,
 	},

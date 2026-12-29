@@ -632,12 +632,344 @@ local function SummonAtlas(unit)
 end
 B.SummonAtlas = SummonAtlas
 
+------------------------------------------------------------------------
+-- Resurrections being cast. UnitHasIncomingResurrection is read too, but on Forever it stays false (or comes back
+-- secret) for rezzes from other players, so the frames also watch group members' casts: a resurrection spell started
+-- while the caster targets a dead group member marks that player until the cast stops, fails or is interrupted,
+-- the player comes back to life, or the cast time plus a margin has passed. A cast that succeeds leaves
+-- "Rez pending" until the player accepts it (comes back to life) or the offer runs out (60 seconds).
+------------------------------------------------------------------------
+-- spell ID -> cast time in seconds (vanilla ranks and the later ones the client knows)
+B.REZ_SPELLS = {}
+local function AddRez(seconds, ...)
+	for i = 1, select("#", ...) do B.REZ_SPELLS[select(i, ...)] = seconds end
+end
+AddRez(10, 2006, 2010, 10880, 10881, 20770, 25435, 48171)    -- Resurrection (priest)
+AddRez(10, 7328, 10322, 10324, 20772, 20773, 48949, 48950)   -- Redemption (paladin)
+AddRez(10, 2008, 20609, 20610, 20776, 20777, 25590, 49277)   -- Ancestral Spirit (shaman)
+AddRez(2, 20484, 20739, 20742, 20747, 20748, 26994, 48477)   -- Rebirth (druid)
+AddRez(10, 8342, 22999)                                      -- Goblin Jumper Cables and Jumper Cables XL
+-- Names of the four spells in the client's languages: a rank with an ID not listed above is still found by name.
+local REZ_NAME_LIST = {
+	"Resurrection", "Auferstehung", "Résurrection", "Resurrección", "Ressurreição", "Resurrezione", "Воскрешение", "复活术", "復活術", "부활",
+	"Redemption", "Erlösung", "Rédemption", "Redención", "Redenção", "Redenzione", "Искупление", "救赎", "救贖", "구원",
+	"Ancestral Spirit", "Geist der Ahnen", "Esprit ancestral", "Espíritu ancestral", "Espírito Ancestral", "Spirito Ancestrale", "Дух предков", "先祖之魂", "고대의 영혼",
+	"Rebirth", "Wiedergeburt", "Renaissance", "Renacer", "Renascimento", "Rinascita", "Возрождение", "复生", "復生", "환생",
+}
+B.REZ_MARGIN = 1.5      -- seconds past the cast time before a mark goes on its own
+B.REZ_PENDING_TIME = 60 -- how long the game keeps a rez offer open
+
+local rezNames          -- spell name -> true, built at the first unknown spell
+local rezByName = {}    -- spell ID -> cast time or false, for IDs not in REZ_SPELLS (asked from the client once)
+local function RezCastTime(id)
+	local t = B.REZ_SPELLS[id]
+	if t then return t end
+	t = rezByName[id]
+	if t ~= nil then return t end
+	if not rezNames then
+		rezNames = {}
+		for _, name in ipairs(REZ_NAME_LIST) do rezNames[name] = true end
+		if C_Spell and C_Spell.GetSpellName then
+			for known in pairs(B.REZ_SPELLS) do
+				local name = S.Plain(C_Spell.GetSpellName(known), nil)
+				if type(name) == "string" then rezNames[name] = true end
+			end
+		end
+	end
+	local name = C_Spell and C_Spell.GetSpellName and S.Plain(C_Spell.GetSpellName(id), nil)
+	t = (type(name) == "string" and rezNames[name]) and 10 or false
+	rezByName[id] = t
+	return t
+end
+B.RezCastTime = RezCastTime
+
+-- other players' spell IDs are secret on Forever; the cast GUID carries it ("Cast-3-4170-0-1-<spellID>-...")
+local function SpellFromCast(castGUID)
+	if issecret(castGUID) or type(castGUID) ~= "string" then return nil end
+	return tonumber(castGUID:match("^Cast%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+end
+
+local function GroupToken(unit)
+	if unit == "player" then return true end
+	if type(unit) ~= "string" then return false end
+	return unit:match("^party%d$") or unit:match("^raid%d+$")
+end
+
+local function PlainGUID(unit)
+	local guid = UnitGUID(unit)
+	if issecret(guid) then return nil end
+	return guid
+end
+
+-- One mark per caster (a caster casts one spell at a time):
+-- B.rezCasts[casterGUID] = { target = GUID, class, state = "casting"|"stopping"|"landed", expires, castGUID, exact }
+-- exact: the target came from the caster's own client (their Khalia's message, or your own UNIT_SPELLCAST_SENT);
+-- otherwise it is the guess from the caster's target, and a guess never replaces an exact mark.
+-- you, under any token (compared by GUID: comparing units can be secret in instances)
+local function IsMe(unit)
+	return unit == "player" or (PlainGUID(unit) ~= nil and PlainGUID(unit) == PlainGUID("player"))
+end
+
+B.rezCasts = {}
+local rezSent = {}      -- your own cast GUID -> target name, from UNIT_SPELLCAST_SENT
+local myRez             -- your own rez cast now: { castGUID, landed }
+B.REZ_PREFIX = "KhaliaRF"
+B.REZ_STOP_GRACE = 1    -- a stopped cast waits this long for its "succeeded" (the two come in either order)
+
+-- The group member (a token we have a frame for) with this GUID or name, or nil.
+local function GroupUnitByGUID(guid)
+	if not guid then return nil end
+	for token, set in pairs(B.byUnit) do
+		if next(set) and PlainGUID(token) == guid then return token end
+	end
+end
+
+local function GroupUnitByName(name)
+	if issecret(name) or type(name) ~= "string" or name == "" then return nil end
+	local short = name:match("^([^%-]+)") or name
+	for token, set in pairs(B.byUnit) do
+		if next(set) then
+			local n = S.Plain(UnitName(token), nil)
+			if n == name or n == short then return token end
+		end
+	end
+	-- a group member without a frame of ours (frames hidden, pets) still counts as in the group
+	if UnitExists(short) and (UnitInParty(short) or UnitInRaid(short)) then return short end
+end
+
+local function RefreshGUID(guid)
+	if not guid then return end
+	for token, set in pairs(B.byUnit) do
+		if next(set) and PlainGUID(token) == guid then
+			for btn in pairs(set) do
+				if btn.unit == token then B:UpdateStatus(btn) end
+			end
+		end
+	end
+end
+
+local function DropCast(caster)
+	local c = B.rezCasts[caster]
+	if not c then return end
+	B.rezCasts[caster] = nil
+	RefreshGUID(c.target)
+end
+
+-- The only timer: marks whose time is up go. One sweep is pending at a time, for the earliest mark.
+local sweepAt
+local function Sweep()
+	sweepAt = nil
+	local now, nextAt, gone = GetTime(), nil, nil
+	for caster, c in pairs(B.rezCasts) do
+		if c.expires <= now then
+			gone = gone or {}
+			gone[#gone + 1] = caster
+		elseif not nextAt or c.expires < nextAt then
+			nextAt = c.expires
+		end
+	end
+	if gone then
+		for i = 1, #gone do DropCast(gone[i]) end
+	end
+	if nextAt then
+		sweepAt = nextAt
+		C_Timer.After(math.max(0.1, nextAt - now), Sweep)
+	end
+end
+local function ScheduleSweep(at)
+	if sweepAt and sweepAt <= at then return end
+	sweepAt = at
+	C_Timer.After(math.max(0.1, at - GetTime()), Sweep)
+end
+B.RezSweep = Sweep
+
+-- Put a casting mark from caster onto the target token, unless a guess would replace an exact mark.
+local function MarkCasting(caster, casterUnit, target, ends, exact, castGUID)
+	local old = B.rezCasts[caster]
+	if old and old.exact and not exact and old.state == "casting" then
+		old.castGUID = old.castGUID or castGUID -- the message came first: this is the same cast
+		return
+	end
+	if not (target and UnitIsDeadOrGhost(target)) then return end
+	local targetGUID = PlainGUID(target)
+	if not targetGUID then return end
+	if old then DropCast(caster) end
+	local class = casterUnit and select(2, UnitClass(casterUnit))
+	B.rezCasts[caster] = { target = targetGUID, class = S.Plain(class, nil), state = "casting",
+		expires = ends + B.REZ_MARGIN, exact = exact or nil, castGUID = castGUID or (old and old.castGUID) }
+	ScheduleSweep(ends + B.REZ_MARGIN)
+	RefreshGUID(targetGUID)
+end
+
+-- an end event belongs to the marked cast unless both cast GUIDs are known and differ
+local function SameCast(c, castGUID)
+	if not c.castGUID or issecret(castGUID) or type(castGUID) ~= "string" then return true end
+	return c.castGUID == castGUID
+end
+
+local function StopCast(caster, castGUID, failed)
+	local c = B.rezCasts[caster]
+	if not c or c.state ~= "casting" or not SameCast(c, castGUID) then return end
+	if failed then
+		DropCast(caster)
+	else
+		-- hidden at once; a "succeeded" that comes right after still turns it into Rez pending
+		c.state = "stopping"
+		c.expires = GetTime() + B.REZ_STOP_GRACE
+		ScheduleSweep(c.expires)
+		RefreshGUID(c.target)
+	end
+end
+
+local function Landed(caster, castGUID)
+	local c = B.rezCasts[caster]
+	if not c or c.state == "landed" or not SameCast(c, castGUID) then return end
+	c.state = "landed"
+	c.expires = GetTime() + B.REZ_PENDING_TIME
+	ScheduleSweep(c.expires)
+	RefreshGUID(c.target)
+end
+
+-- Tell the other Khalia users in the group (tiny messages, only for your own rez casts).
+local function SendRez(text)
+	if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+	local channel = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+	if not channel then return end
+	pcall(C_ChatInfo.SendAddonMessage, B.REZ_PREFIX, text, channel)
+end
+B.SendRez = SendRez
+
+function B:OnRezSent(unit, targetName, castGUID, spellID)
+	if unit ~= "player" or issecret(castGUID) or type(castGUID) ~= "string" then return end
+	-- only rezzes are kept (instant spells send this too and never start a cast)
+	spellID = S.Plain(spellID, nil)
+	if type(spellID) ~= "number" then spellID = SpellFromCast(castGUID) end
+	if not (spellID and RezCastTime(spellID)) or issecret(targetName) then return end
+	rezSent[castGUID] = targetName
+end
+
+function B:OnRezStart(unit, castGUID, spellID)
+	if not GroupToken(unit) then return end
+	local plainGUID = (type(castGUID) == "string" and not issecret(castGUID)) and castGUID or nil
+	local sentName = plainGUID and unit == "player" and rezSent[plainGUID]
+	if plainGUID and unit == "player" then rezSent[plainGUID] = nil end
+	spellID = S.Plain(spellID, nil)
+	if type(spellID) ~= "number" then spellID = SpellFromCast(castGUID) end
+	local castTime = spellID and RezCastTime(spellID)
+	if not castTime then return end
+	local caster = PlainGUID(unit)
+	if not caster then return end
+	local c = B.rezCasts[caster]
+	if c and plainGUID and c.castGUID == plainGUID then return end -- the same cast under a second token (player and raid1)
+	-- the real end of the cast when the client tells it (slowed casts), else the spell's cast time
+	local now = GetTime()
+	local ends = now + castTime
+	if UnitCastingInfo then
+		local endMS = select(5, UnitCastingInfo(unit))
+		if type(endMS) == "number" and not issecret(endMS) and endMS / 1000 > now then ends = endMS / 1000 end
+	end
+	if IsMe(unit) then
+		-- your own cast: the spell names its target exactly (click-cast, mouseover, a corpse)
+		local target = sentName and GroupUnitByName(sentName)
+		if target then
+			myRez = { castGUID = plainGUID }
+			local name = S.Plain(UnitName(target), nil)
+			if type(name) == "string" and UnitIsDeadOrGhost(target) then
+				SendRez(("REZ:%s:%d"):format(name, math.floor((ends - now) * 10 + 0.5)))
+			end
+			MarkCasting(caster, unit, target, ends, true, plainGUID)
+			return
+		end
+	end
+	-- anyone else (or no name): the caster's target is the guess
+	MarkCasting(caster, unit, GroupUnitByGUID(PlainGUID(unit .. "target")), ends, false, plainGUID)
+end
+
+-- stop, fail, interrupt: the mark goes (a cast that already succeeded keeps its "Rez pending")
+function B:OnRezEnd(unit, castGUID, failed)
+	if unit == "player" and type(castGUID) == "string" and not issecret(castGUID) then rezSent[castGUID] = nil end
+	-- most casts in a raid are not rezzes: nothing to look up then
+	if not myRez and not next(B.rezCasts) then return end
+	if not GroupToken(unit) then return end
+	if myRez and IsMe(unit) and (not myRez.castGUID or myRez.castGUID == castGUID) then
+		if not myRez.landed then SendRez("REZX") end
+		myRez = nil
+	end
+	local caster = PlainGUID(unit)
+	if caster then StopCast(caster, castGUID, failed) end
+end
+
+function B:OnRezSucceeded(unit, castGUID)
+	if not myRez and not next(B.rezCasts) then return end
+	if not GroupToken(unit) then return end
+	if myRez and IsMe(unit) and (not myRez.castGUID or myRez.castGUID == castGUID) and not myRez.landed then
+		myRez.landed = true
+		SendRez("REZOK")
+	end
+	local caster = PlainGUID(unit)
+	if caster then Landed(caster, castGUID) end
+end
+
+-- Another Khalia user's message: "REZ:<target>:<tenths of a second left>", "REZX" (stopped), "REZOK" (landed).
+function B:OnRezMessage(prefix, text, sender)
+	if prefix ~= B.REZ_PREFIX or issecret(text) or type(text) ~= "string" then return end
+	local from = GroupUnitByName(sender)
+	if not from or IsMe(from) then return end -- outside the group, or your own message
+	local caster = PlainGUID(from)
+	if not caster then return end
+	if text == "REZX" then
+		StopCast(caster, nil, false)
+	elseif text == "REZOK" then
+		Landed(caster, nil)
+	else
+		local name, tenths = text:match("^REZ:([^:]+):(%d+)$")
+		tenths = tonumber(tenths)
+		if not name or tenths > 600 then return end
+		MarkCasting(caster, from, GroupUnitByName(name), GetTime() + tenths / 10, true, nil)
+	end
+end
+
+-- "casting" (with the first caster's class) or "landed" for a player, or nil. Marks on a living player go.
+function B:RezState(unit)
+	if not next(B.rezCasts) then return nil end
+	local guid = PlainGUID(unit)
+	if not guid then return nil end
+	local alive = not UnitIsDeadOrGhost(unit)
+	local state, class
+	for caster, c in pairs(B.rezCasts) do
+		if c.target == guid then
+			if alive then
+				B.rezCasts[caster] = nil
+			elseif c.state == "casting" then
+				state, class = "casting", class or c.class
+			elseif c.state == "landed" and not state then
+				state = "landed"
+			end
+		end
+	end
+	return state, class
+end
+
+B.REZ_TEXT = { casting = "Rezzing", landed = "Rez pending" }
+B.REZ_COLOR = { casting = { 0.25, 1, 0.35 }, landed = { 0.6, 0.95, 0.75 } }
+
 function B:UpdateStatus(btn)
 	local unit, v = btn.unit, btn.visual
 	if not unit then return end
 	local text
+	local dead = UnitIsDeadOrGhost(unit)
+	local rezOn = Appearance().rezStatus ~= false
+	-- what the group's casts say (exact from Khalia's messages, else the guess), then the client's own flag (may be secret)
+	-- (a secret value can't be tested, so it is only passed on)
+	local apiRez = false
+	if rezOn and dead and UnitHasIncomingResurrection then apiRez = UnitHasIncomingResurrection(unit) end
+	local rezState = rezOn and self:RezState(unit) or nil
+	if not issecret(apiRez) and apiRez and not rezState then rezState = "casting" end
 	if not UnitIsConnected(unit) then
 		text = PLAYER_OFFLINE or "Offline"
+		rezState = nil
+	elseif rezState then
+		text = B.REZ_TEXT[rezState]
 	elseif UnitIsGhost and UnitIsGhost(unit) then
 		text = "Ghost"
 	elseif UnitIsDead(unit) then
@@ -648,16 +980,25 @@ function B:UpdateStatus(btn)
 	end
 	if text then
 		v.status:SetText(text)
+		local c = rezState and B.REZ_COLOR[rezState]
+		if c then v.status:SetTextColor(c[1], c[2], c[3]) else v.status:SetTextColor(1, 1, 1) end
 		v.status:Show()
 		v.healthText:Hide()
 	elseif v.status:IsShown() then
 		v.status:Hide()
 		self:UpdateHealthText(btn) -- back from AFK: the health text returns at once
 	end
-	local rez = UnitHasIncomingResurrection and S.Plain(UnitHasIncomingResurrection(unit), false)
-	v.rez:SetShown(rez and UnitIsDeadOrGhost(unit) and true or false)
+	if rezState then
+		v.rez:SetAlpha(rezState == "landed" and 0.55 or 1)
+		v.rez:Show()
+	elseif issecret(apiRez) then
+		ShowBool(v.rez, apiRez) -- a secret flag can still show the icon
+	else
+		v.rez:SetAlpha(1)
+		v.rez:Hide()
+	end
 
-	local atlas = Appearance().summonIcon and not v.rez:IsShown() and SummonAtlas(unit)
+	local atlas = Appearance().summonIcon and not rezState and not issecret(apiRez) and SummonAtlas(unit)
 	if atlas and pcall(v.summon.SetAtlas, v.summon, atlas) then
 		v.summon:Show()
 	else
@@ -871,6 +1212,17 @@ function B:RegisterEvents()
 			ForUnit(unit, fn)
 		end)
 	end
+	-- resurrections being cast in the group (see "Resurrections being cast" above)
+	ns:RegisterEvent("UNIT_SPELLCAST_SENT", function(_, unit, target, castGUID, spellID) B:OnRezSent(unit, target, castGUID, spellID) end)
+	ns:RegisterEvent("UNIT_SPELLCAST_START", function(_, unit, castGUID, spellID) B:OnRezStart(unit, castGUID, spellID) end)
+	ns:RegisterEvent("UNIT_SPELLCAST_STOP", function(_, unit, castGUID) B:OnRezEnd(unit, castGUID, false) end)
+	for _, event in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED" }) do
+		ns:RegisterEvent(event, function(_, unit, castGUID) B:OnRezEnd(unit, castGUID, true) end)
+	end
+	-- other Khalia users say exactly who they rez
+	if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, B.REZ_PREFIX) end
+	ns:RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, text, _, sender) B:OnRezMessage(prefix, text, sender) end)
+	ns:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castGUID) B:OnRezSucceeded(unit, castGUID) end)
 	ns:RegisterEvent("PLAYER_TARGET_CHANGED", function() ForAll(B.UpdateTarget) end)
 	ns:RegisterEvent("RAID_TARGET_UPDATE", function() ForAll(B.UpdateRaidIcon) end)
 	ns:RegisterEvent("PARTY_LEADER_CHANGED", function() ForAll(B.UpdateLeader) end)

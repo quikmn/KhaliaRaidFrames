@@ -2368,6 +2368,310 @@ step("Now: the first page; the layout in use follows the group, the small previe
 	ns.app:Close()
 end)
 
+step("rez: a cast on a dead player shows Rezzing until it stops, fails, is interrupted, they live or time runs out", function()
+	local B = ns.Buttons
+	MOCK.SetGroup(5, false)
+	MOCK.Fire("GROUP_ROSTER_UPDATE")
+	MOCK.UpdateAllHeaders()
+	MOCK.RunTimers()
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	local btn = ButtonFor("party2")
+	check(btn, "no party2 button")
+	local v = btn.visual
+	local function status() return v.status:IsShown() and v.status:GetText() or nil end
+	check(status() == "Dead" and not v.rez:IsShown(), "starts as Dead")
+	local n = 0
+	local function Start(caster, id)
+		n = n + 1
+		local guid = "Cast-3-4170-0-1-" .. id .. "-" .. n
+		MOCK.Fire("UNIT_SPELLCAST_START", caster, guid, MOCK.S(id)) -- other players' spell IDs are secret
+		return guid
+	end
+	MOCK.units.party1target = MOCK.units.party2
+	MOCK.units.party3target = MOCK.units.party2
+
+	-- started on a dead target, then stopped
+	local g = Start("party1", 2006)
+	check(status() == "Rezzing" and v.rez:IsShown(), "Rezzing not shown, got " .. tostring(status()))
+	local r, gg = v.status:GetTextColor()
+	check(gg > 0.9 and r < 0.5, "Rezzing is not green")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", g, MOCK.S(2006))
+	check(status() == "Dead" and not v.rez:IsShown(), "stop did not clear")
+	check(select(2, v.status:GetTextColor()) == 1 and select(1, v.status:GetTextColor()) == 1, "Dead is not white again")
+	-- failed, interrupted
+	for _, event in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
+		g = Start("party1", 7328)
+		check(status() == "Rezzing", "not marked before " .. event)
+		MOCK.Fire(event, "party1", g, MOCK.S(7328))
+		check(status() == "Dead" and not v.rez:IsShown(), event .. " did not clear")
+	end
+	Later(B.REZ_STOP_GRACE + 0.1)
+	check(next(B.rezCasts) == nil, "marks left after the ends")
+
+	-- the target comes back to life (somebody else's rez, a soulstone)
+	g = Start("party1", 2008)
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	check(not v.status:IsShown() and not v.rez:IsShown(), "alive player still marked")
+	check(next(B.rezCasts) == nil, "mark kept on a living player")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", g, MOCK.S(2008))
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	check(status() == "Dead", "Dead again")
+
+	-- expiry: no end event ever comes
+	g = Start("party1", 20484) -- Rebirth, 2 s
+	MOCK.time = MOCK.time + 1
+	MOCK.RunTimers()
+	check(status() == "Rezzing", "gone before the cast time")
+	MOCK.time = MOCK.time + 2 + B.REZ_MARGIN
+	MOCK.RunTimers()
+	check(status() == "Dead" and next(B.rezCasts) == nil, "mark did not expire")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", g, MOCK.S(20484)) -- a late end does nothing
+
+	-- two casters on one target: the mark stays until both are done
+	local g1 = Start("party1", 2006)
+	local g3 = Start("party3", 2008)
+	check(status() == "Rezzing", "two casters: not marked")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", g1, MOCK.S(2006))
+	check(status() == "Rezzing", "two casters: one stop cleared it")
+	MOCK.Fire("UNIT_SPELLCAST_INTERRUPTED", "party3", g3, MOCK.S(2008))
+	check(status() == "Dead", "two casters: not cleared")
+
+	-- the same cast seen under a second token counts once
+	MOCK.units.raid2 = MOCK.units.party1
+	MOCK.units.raid2target = MOCK.units.party2
+	g = Start("party1", 2006)
+	MOCK.Fire("UNIT_SPELLCAST_START", "raid2", g, MOCK.S(2006))
+	local count = 0
+	for _ in pairs(B.rezCasts) do count = count + 1 end
+	check(count == 1, "one cast marked twice: " .. count)
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "raid2", g, MOCK.S(2006))
+	check(status() == "Dead", "stop under the other token did not clear")
+	MOCK.units.raid2, MOCK.units.raid2target = nil, nil
+
+	-- no target, a living target, a heal, someone outside the group: nothing
+	MOCK.units.party1target = nil
+	Start("party1", 2006)
+	Later(B.REZ_STOP_GRACE + 0.1)
+	check(status() == "Dead" and next(B.rezCasts) == nil, "caster without a target marked someone")
+	MOCK.units.party1target = MOCK.units.party3
+	Start("party1", 2006)
+	check(next(B.rezCasts) == nil, "a living target was marked")
+	MOCK.units.party1target = MOCK.units.party2
+	Start("party1", 2050)
+	check(next(B.rezCasts) == nil, "a heal was taken for a rez")
+	MOCK.units.target = MOCK.units.party4
+	MOCK.units.targettarget = MOCK.units.party2
+	Start("target", 2006)
+	check(next(B.rezCasts) == nil, "a cast from the target token was counted")
+	MOCK.units.target, MOCK.units.targettarget = nil, nil
+	-- a secret cast GUID and a secret spell ID: no way to tell the spell, no error
+	MOCK.Fire("UNIT_SPELLCAST_START", "party1", MOCK.S("Cast-x"), MOCK.S(2006))
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", MOCK.S("Cast-x"), MOCK.S(2006))
+	check(next(B.rezCasts) == nil, "secret cast marked")
+	-- a rank the list doesn't have is found by its name
+	local realName = C_Spell.GetSpellName
+	C_Spell.GetSpellName = function(id) if id == 470001 then return "Resurrection" end return realName(id) end
+	g = Start("party1", 470001)
+	check(status() == "Rezzing", "a rez found by name not marked")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", g, 470001)
+	C_Spell.GetSpellName = realName
+	check(status() == "Dead", "name-found rez not cleared")
+	MOCK.units.party1target, MOCK.units.party3target = nil, nil
+end)
+
+step("rez: your own cast names its target; a cast that lands shows Rez pending until accepted or the offer runs out", function()
+	local B = ns.Buttons
+	local v = ButtonFor("party2").visual
+	local function status() return v.status:IsShown() and v.status:GetText() or nil end
+	MOCK.secretsOn = false -- group members' names are readable in game
+	-- click-cast on the frame: your target is someone else, the spell names who it is on
+	MOCK.units.target = MOCK.units.party3
+	MOCK.units.playertarget = MOCK.units.party3
+	local g = "Cast-3-4170-0-1-2006-own1"
+	MOCK.Fire("UNIT_SPELLCAST_SENT", "player", "Member3", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_START", "player", g, 2006)
+	check(status() == "Rezzing", "own cast not marked, got " .. tostring(status()))
+	MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", g, 2006)
+	check(status() == "Rez pending" and v.rez:IsShown(), "landed rez: no Rez pending, got " .. tostring(status()))
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "player", g, 2006) -- the stop after success keeps it
+	check(status() == "Rez pending", "stop after success cleared Rez pending")
+	-- they accept: alive
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	check(not v.status:IsShown() and not v.rez:IsShown(), "accepted rez still shown")
+	Later(B.REZ_STOP_GRACE + 0.1)
+	-- offer never accepted: gone after the offer time
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	g = "Cast-3-4170-0-1-2006-own2"
+	MOCK.Fire("UNIT_SPELLCAST_SENT", "player", "Member3-MockRealm", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_START", "player", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", g, 2006)
+	check(status() == "Rez pending", "name with realm not matched")
+	MOCK.time = MOCK.time + 30
+	MOCK.RunTimers()
+	check(status() == "Rez pending", "Rez pending gone early")
+	MOCK.time = MOCK.time + B.REZ_PENDING_TIME
+	MOCK.RunTimers()
+	check(status() == "Dead" and next(B.rezCasts) == nil, "Rez pending did not run out")
+	MOCK.units.target, MOCK.units.playertarget = nil, nil
+	MOCK.secretsOn = true
+end)
+
+step("rez: the game's own flag works alone, a secret flag shows the icon, the setting turns it all off", function()
+	local B = ns.Buttons
+	local btn = ButtonFor("party2")
+	local v = btn.visual
+	local function status() return v.status:IsShown() and v.status:GetText() or nil end
+	local real = UnitHasIncomingResurrection
+	local flag = false
+	UnitHasIncomingResurrection = function(u) return u == "party2" and flag end
+	flag = true
+	MOCK.Fire("INCOMING_RESURRECT_CHANGED", "party2")
+	check(status() == "Rezzing" and v.rez:IsShown(), "API alone: not shown")
+	flag = false
+	MOCK.Fire("INCOMING_RESURRECT_CHANGED", "party2")
+	check(status() == "Dead" and not v.rez:IsShown(), "API alone: not cleared")
+	-- secret: the icon follows it, the text can't
+	flag = MOCK.S(true)
+	MOCK.Fire("INCOMING_RESURRECT_CHANGED", "party2")
+	check(status() == "Dead" and v.rez:IsShown(), "secret flag: icon not shown")
+	flag = false
+	MOCK.Fire("INCOMING_RESURRECT_CHANGED", "party2")
+	check(not v.rez:IsShown() or v.rez:GetAlpha() == 1 and not v.rez:IsShown(), "secret flag: icon left on")
+	check(v.rez:GetAlpha() == 1, "icon alpha left at the secret value")
+	-- off: neither source shows anything
+	ns.db.appearance.rezStatus = false
+	flag = true
+	MOCK.units.party1target = MOCK.units.party2
+	MOCK.Fire("UNIT_SPELLCAST_START", "party1", "Cast-3-4170-0-1-2006-off", MOCK.S(2006))
+	MOCK.Fire("INCOMING_RESURRECT_CHANGED", "party2")
+	check(status() == "Dead" and not v.rez:IsShown(), "shown with the setting off")
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", "Cast-3-4170-0-1-2006-off", MOCK.S(2006))
+	ns.db.appearance.rezStatus = true
+	flag = false
+	UnitHasIncomingResurrection = real
+	MOCK.units.party1target = nil
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	Later(B.REZ_STOP_GRACE + 0.1)
+	check(next(B.rezCasts) == nil, "marks left at the end")
+	-- the preview shows one player being rezzed
+	ns.TestMode:Start(20)
+	local seen = 0
+	for _, w in ipairs(MOCK.widgets) do
+		if w.__text == "Rezzing" and w:IsVisible() then seen = seen + 1 end
+	end
+	ns.TestMode:Stop()
+	check(seen == 1, "preview should have one Rezzing sample, has " .. seen)
+end)
+
+step("rez: Khalia's message names the target exactly; a guess never replaces it; outsiders are ignored", function()
+	local B = ns.Buttons
+	MOCK.secretsOn = false
+	local v2, v3 = ButtonFor("party2").visual, ButtonFor("party3").visual
+	local function status(v) return v.status:IsShown() and v.status:GetText() or nil end
+	MOCK.units.party2.dead, MOCK.units.party3.dead = true, true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	MOCK.Fire("UNIT_HEALTH", "party3")
+	Later(5)
+	check(next(B.rezCasts) == nil, "marks left from earlier steps")
+	local function Msg(text, sender) MOCK.Fire("CHAT_MSG_ADDON", B.REZ_PREFIX, text, "PARTY", sender or "Member2") end
+
+	-- your own cast sends the exact target, a stop sends REZX, a landed cast REZOK and no REZX
+	wipe(MOCK.addonMessages)
+	local g = "Cast-3-4170-0-1-2006-m1"
+	MOCK.Fire("UNIT_SPELLCAST_SENT", "player", "Member3", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_START", "player", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "player", g, 2006)
+	check(#MOCK.addonMessages == 2 and MOCK.addonMessages[1].text == "REZ:Member3:100" and MOCK.addonMessages[2].text == "REZX",
+		"own cast messages: " .. #MOCK.addonMessages .. " " .. tostring(MOCK.addonMessages[1] and MOCK.addonMessages[1].text))
+	check(MOCK.addonMessages[1].prefix == B.REZ_PREFIX and MOCK.addonMessages[1].channel == "PARTY", "prefix or channel")
+	wipe(MOCK.addonMessages)
+	g = "Cast-3-4170-0-1-2006-m2"
+	MOCK.Fire("UNIT_SPELLCAST_SENT", "player", "Member3", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_START", "player", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", g, 2006)
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "player", g, 2006)
+	check(#MOCK.addonMessages == 2 and MOCK.addonMessages[2].text == "REZOK", "landed cast: REZOK only")
+	-- a heal sends nothing
+	wipe(MOCK.addonMessages)
+	MOCK.Fire("UNIT_SPELLCAST_SENT", "player", "Member3", "Cast-3-4170-0-1-2050-m3", 2050)
+	MOCK.Fire("UNIT_SPELLCAST_START", "player", "Cast-3-4170-0-1-2050-m3", 2050)
+	check(#MOCK.addonMessages == 0, "a heal sent a message")
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	Later(5)
+
+	-- a message from party1 (Member2) marks the player it names, with no cast event seen at all (out of range)
+	Msg("REZ:Member3:100")
+	check(status(v2) == "Rezzing", "message did not mark Member3")
+	Msg("REZX")
+	check(status(v2) == "Dead", "REZX did not clear")
+	Msg("REZ:Member3:100")
+	Msg("REZOK")
+	check(status(v2) == "Rez pending", "REZOK did not show Rez pending")
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	-- a message that is never followed up goes after its own time
+	Msg("REZ:Member3:20")
+	Later(2 + B.REZ_MARGIN + 0.1)
+	check(status(v2) == "Dead" and next(B.rezCasts) == nil, "message mark did not expire")
+
+	-- guess and message disagree: party1 targets Member4 (party3) but rezzes Member3 (party2) by click-cast
+	MOCK.units.party1target = MOCK.units.party3
+	local gc = "Cast-3-4170-0-1-2006-c1"
+	Msg("REZ:Member3:100")                                            -- the message first
+	MOCK.Fire("UNIT_SPELLCAST_START", "party1", gc, MOCK.S(2006))
+	check(status(v2) == "Rezzing" and status(v3) == "Dead", "a guess replaced the message: " .. tostring(status(v2)) .. "/" .. tostring(status(v3)))
+	MOCK.Fire("UNIT_SPELLCAST_STOP", "party1", gc, MOCK.S(2006))      -- the cast event clears the exact mark too
+	check(status(v2) == "Dead" and status(v3) == "Dead", "stop did not clear the exact mark")
+	Later(B.REZ_STOP_GRACE + 0.1)
+	gc = "Cast-3-4170-0-1-2006-c2"
+	MOCK.Fire("UNIT_SPELLCAST_START", "party1", gc, MOCK.S(2006))      -- the guess first
+	check(status(v3) == "Rezzing", "guess not shown")
+	Msg("REZ:Member3:100")                                            -- then the message moves it
+	check(status(v2) == "Rezzing" and status(v3) == "Dead", "the message did not replace the guess")
+	MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "party1", gc, MOCK.S(2006))
+	check(status(v2) == "Rez pending" and status(v3) == "Dead", "landed on the wrong player")
+	MOCK.units.party1target = nil
+	MOCK.units.party2.dead = false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	MOCK.units.party2.dead = true
+	MOCK.Fire("UNIT_HEALTH", "party2")
+
+	-- outsiders, your own echo, junk: nothing
+	Msg("REZ:Member3:100", "Stranger")
+	Msg("REZ:Member3:100", "Tester")
+	Msg("REZ:Member3:99999")
+	Msg("REZ::")
+	Msg("hello")
+	MOCK.Fire("CHAT_MSG_ADDON", "OtherAddon", "REZ:Member3:100", "PARTY", "Member2")
+	MOCK.Fire("CHAT_MSG_ADDON", B.REZ_PREFIX, MOCK.Secret("REZ:Member3:100"), "PARTY", "Member2")
+	do local k, c = next(B.rezCasts); check(status(v2) == "Dead" and k == nil, "an ignored message marked someone: " .. tostring(k) .. " " .. tostring(c and c.state) .. " " .. tostring(c and c.target) .. " " .. tostring(c and c.expires) .. " now " .. GetTime()) end
+	-- a message naming a living player or someone outside the group marks nothing
+	Msg("REZ:Member5:100")
+	Msg("REZ:Nobody:100")
+	check(next(B.rezCasts) == nil, "living or unknown target marked")
+	-- with a realm in the sender's name
+	Msg("REZ:Member3:100", "Member2-MockRealm")
+	check(status(v2) == "Rezzing", "sender with realm not matched")
+	Msg("REZX", "Member2-MockRealm")
+	Later(B.REZ_STOP_GRACE + 0.1)
+	check(status(v2) == "Dead" and next(B.rezCasts) == nil, "left over at the end")
+	MOCK.units.party2.dead, MOCK.units.party3.dead = false, false
+	MOCK.Fire("UNIT_HEALTH", "party2")
+	MOCK.Fire("UNIT_HEALTH", "party3")
+	MOCK.secretsOn = true
+end)
+
 step("logout strips defaults", function()
 	MOCK.Fire("PLAYER_LOGOUT")
 	local p = KhaliaRaidFramesDB.profiles.Default

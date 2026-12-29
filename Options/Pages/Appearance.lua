@@ -177,5 +177,7 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 	W.Slider(s, Bind("appearance.raidIconSize", "appearance", { label = "Raid marker size", min = 8, max = 32, step = 1, disabled = noMarker }))
 	W.Toggle(s, Bind("appearance.readyCheck", "appearance", { label = "Ready check icons" }))
 	W.Toggle(s, Bind("appearance.summonIcon", "appearance", { label = "Incoming summon icon" }))
+	W.Toggle(s, Bind("appearance.rezStatus", "appearance", { label = "Resurrection being cast (Rezzing)", keywords = { "rez", "res", "resurrect", "dead" },
+		desc = "A dead player shows Rezzing in green and the rez icon while someone in the group casts a resurrection on them, then Rez pending until they accept it." }))
 	W.Toggle(s, Bind("appearance.dimWhenGone", "appearance", { label = "Grey out offline players and tint dead players red" }))
 end)
