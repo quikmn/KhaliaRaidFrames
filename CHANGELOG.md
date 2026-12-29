@@ -1,5 +1,13 @@
 # Khalia Raid Frames
 
+## v0.12.2 (2026-12-29)
+- Timer bars along the top of each frame: Weakened Soul in lavender at the very top, Renew in green right under it. Each bar is full when the spell goes on and runs down to empty as its time passes, in combat too. A recast Renew fills its bar again; the bar goes when the spell ends.
+- The Weakened Soul bar shows anyone's Weakened Soul, since it stops your Power Word: Shield whoever cast it. The Renew bar shows your own Renew; set it to anyone's under Auras > Timer bars.
+- The bars sit over the top of the health bar and don't change the frame's size. They are 5 pixels thick on a 44 pixel high frame and scale with the frame's height (4 pixels on 40-player raid frames). Thickness under Auras > Timer bars.
+- The game draws and runs the bars itself, like the aura icons, so nothing of Khalia's runs while they count down.
+- On WoW Forever addons can't pick a debuff on a friendly player by its spell ID in combat, so the Weakened Soul bar takes a debuff with no dispel type, cast by a player, lasting 15 seconds or less. In a group that is Weakened Soul; in PvP an enemy player's short debuff can show there too.
+- Settings: Auras > Timer bars, both on by default. Preview frames show both bars.
+
 ## v0.12.1 (2026-12-29)
 - A dead player being resurrected shows "Rezzing" in green and the rez icon on their frame while the spell is cast. Once the rez has landed it shows "Rez pending" until they accept it (or the offer runs out after 60 seconds). Before, the frames only asked the game, which on Forever never says so for other players' rezzes, so nothing showed.
 - Your Khalia tells the other Khalia users in the group exactly who you are rezzing (also through click-casting, a mouseover or a corpse), with a short addon message sent only for rez casts. From players without Khalia the frames take the player the caster has targeted. Resurrection, Redemption, Ancestral Spirit, Rebirth and Jumper Cables, in any client language.

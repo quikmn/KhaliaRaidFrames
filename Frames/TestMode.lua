@@ -35,6 +35,9 @@ local function FakeData(i)
 		absorb = (i % 4 == 1) and 15 or 0,
 		heal = (i % 3 == 0) and 12 or 0,
 		hot = (i % 2 == 0),
+		renewLeft = 0.25 + ((i * 0.23) % 0.7), -- how much of the Renew bar is left
+		ws = (i % 3 == 1),                     -- Weakened Soul (shielded a moment ago)
+		wsLeft = 0.2 + ((i * 0.31) % 0.75),
 		debuff = (i % 5 == 2),
 		leader = (i == 1),
 		group = math.floor((i - 1) / 5) + 1,
@@ -67,6 +70,16 @@ local function MakeFake(i)
 	big.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	big:Hide()
 	v.fakeDispelIcon = big
+	-- the Weakened Soul and Renew timer bars, part run out
+	local function timer(holder, color)
+		local f = CreateFrame("Frame", nil, holder)
+		f:SetAllPoints()
+		f.bar = ns.Auras.NewTimerBar(f, color)
+		f:Hide()
+		return f
+	end
+	v.fakeWS = timer(v.wsHolder, ns.Auras.WS_COLOR)
+	v.fakeRenew = timer(v.renewHolder, ns.Auras.RENEW_COLOR)
 	btn.data = FakeData(i)
 	btn.index = i
 	fakes[i] = btn
@@ -189,6 +202,12 @@ local function Render(btn)
 	else
 		big:Hide()
 	end
+	local T = D.timers or {}
+	local alive = D.enabled and not d.dead and not d.offline
+	v.fakeWS.bar:SetValue(d.wsLeft)
+	v.fakeWS:SetShown(alive and T.ws and d.ws and true or false)
+	v.fakeRenew.bar:SetValue(d.renewLeft)
+	v.fakeRenew:SetShown(alive and T.renew and d.hot and true or false)
 	if showDispel then
 		local col = D.dispel.colors[d.dispel] or { 1, 1, 1, 1 }
 		v.fakeDispel:SetColor(col[1], col[2], col[3], 1)

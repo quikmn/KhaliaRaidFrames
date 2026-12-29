@@ -39,6 +39,10 @@ ns.Defaults.auras = {
 			might = true, wisdom = true, kings = true, light = true },
 		extra = {} },
 	missingBuff = true, -- mark players missing your class's long buff (Modules/MissingBuff.lua)
+	-- Timer bars along the top of the frame: Weakened Soul (anyone's) on top, Renew under it. They drain as the
+	-- time runs out. size = thickness in pixels on a 44 pixel high frame (scaled with the frame's height).
+	-- renewSource = "mine" | "any"
+	timers = { ws = true, renew = true, renewSource = "mine", size = 5 },
 	boss    = { enabled = true, size = 20, point = "CENTER", x = 0, y = 0 },
 	defensive = { enabled = true, size = 16, point = "LEFT", x = 2, y = 0 },
 	-- icon: a big icon of the debuff you can dispel in the middle of the frame, edged in its type's colour, pulsing
@@ -215,6 +219,112 @@ local function DebuffInit(size, swipe, stacks, countdown)
 			edge:SetPoint("TOPLEFT", -1, 1)
 			edge:SetPoint("BOTTOMRIGHT", 1, -1)
 			pcall(b.AddDispelTypeTexture, b, edge, A:DispelTextureOptions(true))
+		end
+	end
+end
+
+------------------------------------------------------------------------
+-- Timer bars (Weakened Soul, Renew)
+------------------------------------------------------------------------
+-- The bars are aura slots like the icons: the client picks the aura and drains the bar itself
+-- (AuraButton:SetDurationBar), in combat too, where addons can't read other players' aura times. No Lua runs
+-- while a bar drains. The aura button is anchored to a plain holder frame of ours (v.wsHolder, v.renewHolder),
+-- so a new frame size or thickness only moves the holders and the locked buttons follow.
+A.WS_COLOR    = { 0.78, 0.68, 1.00, 1 } -- pale lavender: not a dispel colour, not green
+A.RENEW_COLOR = { 0.25, 0.92, 0.35, 1 }
+A.TIMER_TRACK = { 0, 0, 0, 0.75 }       -- behind the bar: the part already run out
+A.TIMER_REF_HEIGHT = 44
+
+A.WS_ID = 6788
+A.WS_MAX = 15.5 -- Weakened Soul lasts 15 seconds
+-- every spell named Renew in the Forever client (priest ranks 1-10, the Forever and NPC versions)
+A.RENEW_IDS = { 139, 890, 6074, 6075, 6076, 6077, 6078, 8362, 10927, 10928, 10929, 11640, 22168, 23895, 25058, 25315,
+	27606, 28807, 425268, 425269, 425270, 425271, 425272, 425273, 425274, 425275, 425276, 425277, 438341, 450658,
+	1232734, 1236151, 1289450 }
+-- Renew in the client languages, for ranks in your spellbook the list above doesn't have
+A.RENEW_NAMES = { "Renew", "Erneuerung", "Rénovation", "Renovar", "Rinnovamento", "Обновление", "恢复", "恢復", "소생" }
+
+-- Thickness in pixels for a frame this high: `size` at 44 pixels, scaled, at least 2, at most a quarter of the frame.
+function A.TimerBarPx(size, height)
+	height = height or A.TIMER_REF_HEIGHT
+	local px = math.floor((size or 5) * height / A.TIMER_REF_HEIGHT + 0.5)
+	return math.max(2, math.min(px, math.floor(height / 4)))
+end
+
+-- The Renew spell IDs, worked out once per aura rebuild (not once per button).
+local renewSet, renewRev
+function A:RenewSet()
+	if renewSet and renewRev == self.rev then return renewSet end
+	local set = {}
+	for _, id in ipairs(A.RENEW_IDS) do set[id] = true end
+	for _, id in ipairs(self:ResolveSpells(table.concat(A.RENEW_NAMES, ","), true)) do set[id] = true end
+	renewSet, renewRev = set, self.rev
+	return set
+end
+
+-- Which auras the Weakened Soul bar takes. The game lets addons pick a debuff on a friendly player by spell ID only
+-- when the spell is never secret. Otherwise the bar takes what only Weakened Soul looks like in a group: a debuff
+-- with no dispel type, put on by a player, lasting 15 seconds or less.
+function A:WeakenedSoulFilters()
+	if self:CanFilterDebuff(A.WS_ID) then return { includeSpellIDs = { [A.WS_ID] = true } } end
+	local typed = {}
+	for _, t in ipairs(DISPEL_TYPES) do typed[t] = true end
+	return { excludeDispelTypes = typed, maxDuration = A.WS_MAX, isFromPlayerOrPlayerPet = true }
+end
+
+-- Holders: plain frames at the top of the health bar; created with the button, sized by LayoutTimers.
+function A:BuildTimers(btn)
+	local v = btn.visual
+	if not v or v.wsHolder then return end
+	v.wsHolder = CreateFrame("Frame", nil, v.over)
+	v.renewHolder = CreateFrame("Frame", nil, v.over)
+end
+
+function A:LayoutTimers(btn)
+	local v = btn.visual
+	if not (v and v.wsHolder) then return end
+	local cfg = ns.db.auras.timers or ns.Defaults.auras.timers
+	local L = btn.khaliaLayout or ns.db.layouts.party
+	local px = A.TimerBarPx(cfg.size, L.height)
+	if v.timerPx == px and v.timerWS == (cfg.ws and true or false) then return end
+	v.timerPx, v.timerWS = px, cfg.ws and true or false
+	local top = cfg.ws and -px or 0 -- Renew sits under the Weakened Soul bar, or at the top when that one is off
+	v.wsHolder:ClearAllPoints()
+	v.wsHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
+	v.wsHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
+	v.wsHolder:SetHeight(px)
+	v.renewHolder:ClearAllPoints()
+	v.renewHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, top)
+	v.renewHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, top)
+	v.renewHolder:SetHeight(px)
+end
+
+-- A dark track the size of the holder with the coloured bar on it. Full until the client drives it, so a client
+-- without duration bars still shows a full band while the aura is up.
+function A.NewTimerBar(parent, color)
+	local track = parent:CreateTexture(nil, "BACKGROUND")
+	track:SetTexture(U.WHITE)
+	track:SetVertexColor(A.TIMER_TRACK[1], A.TIMER_TRACK[2], A.TIMER_TRACK[3], A.TIMER_TRACK[4])
+	track:SetAllPoints()
+	local bar = CreateFrame("StatusBar", nil, parent)
+	bar:SetAllPoints()
+	bar:SetStatusBarTexture(U.WHITE)
+	bar:SetStatusBarColor(color[1], color[2], color[3], color[4] or 1)
+	bar:SetMinMaxValues(0, 1)
+	bar:SetValue(1)
+	return bar, track
+end
+
+local function TimerBarInit(holder, color)
+	return function(b)
+		NoMouse(b)
+		b:ClearAllPoints()
+		b:SetAllPoints(holder)
+		local bar = A.NewTimerBar(b, color)
+		b.timerBar = bar
+		if b.SetDurationBar then
+			local dir = Enum.StatusBarTimerDirection
+			pcall(b.SetDurationBar, b, bar, { direction = dir and dir.RemainingTime })
 		end
 	end
 end
@@ -773,6 +883,31 @@ function A:BuildContainers(btn)
 		anySlot = true
 	end
 
+	-- Each timer bar is added on its own: a slot the client refuses loses that bar, not the frame's other auras.
+	local function timerSlot(key, filter, holder, color, candidate)
+		local ok, err = pcall(slots.AddAuraSlot, slots, key, filter, { initializeFrame = TimerBarInit(holder, color), candidateFilters = candidate })
+		if not ok then
+			self.lastError = tostring(err)
+			if ns.db.debug then ns:Print("Timer bar " .. key .. " refused: " .. tostring(err)) end
+		end
+		return ok
+	end
+	local T = D.timers
+	if T and T.ws then
+		local f = self:WeakenedSoulFilters()
+		if not timerSlot("timerWS", "HARMFUL", v.wsHolder, A.WS_COLOR, f) and f.isFromPlayerOrPlayerPet then
+			-- a client without the "cast by a player" filter: the bar takes typeless short debuffs from anyone
+			f.isFromPlayerOrPlayerPet = nil
+			timerSlot("timerWS2", "HARMFUL", v.wsHolder, A.WS_COLOR, f)
+		end
+		anySlot = true
+	end
+	if T and T.renew then
+		timerSlot("timerRenew", T.renewSource == "any" and "HELPFUL" or "HELPFUL|PLAYER", v.renewHolder, A.RENEW_COLOR,
+			{ includeSpellIDs = self:RenewSet() })
+		anySlot = true
+	end
+
 	for i, ind in ipairs(D.indicators) do
 		if ind.enabled ~= false and ind.spells and #ind.spells > 0 then
 			local ids = {}
@@ -805,6 +940,7 @@ end
 ------------------------------------------------------------------------
 function A:Build(btn)
 	btn.auraContainers = {}
+	self:BuildTimers(btn)
 end
 
 local function DisableSet(set)
@@ -816,6 +952,7 @@ end
 
 -- (Re)build this button's containers if settings changed. Out of combat only.
 function A:Layout(btn)
+	self:LayoutTimers(btn) -- plain frames: fine in combat, and for preview buttons
 	if btn.fake then return end
 	if btn.auraRev == self.rev then return end
 	if InCombatLockdown() then return end

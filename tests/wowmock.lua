@@ -197,6 +197,13 @@ function impl:SetHideCountdownNumbers(hide) self.__hideNumbers = hide end
 function impl:GetCountdownFontString() if not self.__cfs then self.__cfs = newWidget("FontString", nil, self) end return self.__cfs end
 function impl:GetRegions() return end
 function impl:SetSmoothedValue(v) self.__value = v end
+function impl:SetTimerDuration(d, interp, dir) self.__timer = { d = d, dir = dir } end
+function impl:SetPoint(point, rel, relPoint, x, y)
+	if type(rel) == "number" then rel, relPoint, x, y = nil, point, rel, relPoint end
+	self.__points[point] = { rel = rel, relPoint = relPoint or point, x = x or 0, y = y or 0 }
+end
+function impl:SetAllPoints(rel) self.__points = { ALL = { rel = rel } } end
+function impl:ClearAllPoints() self.__points = {} end
 
 Widget.__index = function(self, key)
 	local f = impl[key]
@@ -315,8 +322,15 @@ function CreateFrame(kind, name, parent, template)
 			assert(not self.__slots[key], "duplicate slot " .. key)
 			local b = newWidget("Button", nil, self)
 			for _, m in ipairs({ "SetIcon", "SetDurationCooldown", "SetApplicationCount", "AddDispelTypeTexture" }) do b[m] = function() end end
+			-- the client drives this bar from the aura's time (MOCK.ApplyAuras plays the client)
+			if not MOCK.noDurationBar then
+				function b:SetDurationBar(bar, o) self.__durationBar = { bar = bar, opts = o or {} } end
+			else
+				b.SetDurationBar = false -- an older client without it
+			end
+			b.__shown = false -- empty until an aura fills it
 			if opts and opts.initializeFrame then opts.initializeFrame(b) end
-			self.__slots[key] = { filter = filter, opts = opts }
+			self.__slots[key] = { filter = filter, opts = opts, button = b }
 			return b
 		end
 		function c:AddAuraGroup(key, filter, opts)
@@ -349,6 +363,67 @@ function CreateFrame(kind, name, parent, template)
 		end
 	end
 	return w
+end
+
+-- Plays the client's part for aura slots: each enabled slot on a container for `unit` takes the first aura in
+-- MOCK.auras[unit] its filter and candidate filters allow, shows its button and drives its duration bar.
+-- Aura fields: spellId, harmful, mine (cast by you), fromPlayer, dispel (type), duration, expires.
+-- Like the client: in combat a spell-ID filter on a debuff of a friendly unit matches nothing, unless the spell
+-- is never secret (MOCK.secrecy[id] == Enum.SecrecyLevel.NeverSecret).
+MOCK.secrecy = {}
+local function plain(v) if isSecret(v) then return rawget(v, "__real") end return v end
+local function slotTakes(filter, cand, a)
+	local harmful = (filter or ""):find("HARMFUL") ~= nil
+	if harmful ~= (a.harmful and true or false) then return false end
+	if (filter or ""):find("PLAYER") and not a.mine then return false end
+	cand = cand or {}
+	if cand.includeSpellIDs then
+		if harmful and MOCK.combat then
+			for id in pairs(cand.includeSpellIDs) do
+				if MOCK.secrecy[id] ~= Enum.SecrecyLevel.NeverSecret then return false end
+			end
+		end
+		if not cand.includeSpellIDs[a.spellId] then return false end
+	end
+	if cand.excludeSpellIDs and cand.excludeSpellIDs[a.spellId] then return false end
+	if cand.excludeDispelTypes and a.dispel and cand.excludeDispelTypes[a.dispel] then return false end
+	if cand.includeDispelTypes and not (a.dispel and cand.includeDispelTypes[a.dispel]) then return false end
+	local d = plain(a.duration)
+	if cand.maxDuration and not (d and d > 0 and d <= cand.maxDuration) then return false end
+	if cand.isFromPlayerOrPlayerPet and not (a.fromPlayer or a.mine) then return false end
+	return true
+end
+MOCK.SlotTakes = slotTakes
+
+function MOCK.ApplyAuras(unit)
+	for _, c in ipairs(MOCK.containers or {}) do
+		if c.__unit == unit and c.__enabled then
+			for _, slot in pairs(c.__slots) do
+				local b, found = slot.button, nil
+				for _, a in ipairs(MOCK.auras[unit] or {}) do
+					if slotTakes(slot.filter, slot.opts and slot.opts.candidateFilters, a) then found = a; break end
+				end
+				b.__aura = found
+				b.__shown = found ~= nil
+				if found and b.__durationBar then
+					-- a duration object: its times may be secret, the bar takes it anyway
+					b.__durationBar.bar:SetTimerDuration({ duration = found.duration, expires = found.expires },
+						Enum.StatusBarInterpolation.Immediate, b.__durationBar.opts.direction)
+				end
+			end
+		end
+	end
+end
+
+-- What a bar driven by SetTimerDuration shows now (0..1), as the client draws it.
+function MOCK.BarFill(bar)
+	local t = bar.__timer
+	if not t then return bar.__value end
+	local d, e = plain(t.d.duration), plain(t.d.expires)
+	if not (d and e and d > 0) then return 1 end
+	local left = math.max(0, math.min(1, (e - MOCK.time) / d))
+	if t.dir == Enum.StatusBarTimerDirection.ElapsedTime then return 1 - left end
+	return left
 end
 
 function MOCK.UpdateAllHeaders()
@@ -520,7 +595,8 @@ GetReadyCheckStatus = function() return nil end
 GetRaidRosterInfo = function(i) local d = U("raid" .. i); if d then return d.name, 0, math.floor((i - 1) / 5) + 1, 60, d.class, d.class, "", true, false, d.role end end
 SetRaidTargetIconTexture = function() end
 GetSpecialization = nil
-C_Secrets = { ShouldAurasBeSecret = function() return MOCK.combat end, HasSecretRestrictions = function() return MOCK.secretsOn end }
+C_Secrets = { ShouldAurasBeSecret = function() return MOCK.combat end, HasSecretRestrictions = function() return MOCK.secretsOn end,
+	GetSpellAuraSecrecy = function(id) return MOCK.secrecy[id] end }
 C_PartyInfo = {}
 C_Spell = {
 	GetSpellInfo = function(id)

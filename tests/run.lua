@@ -2672,6 +2672,297 @@ step("rez: Khalia's message names the target exactly; a guess never replaces it;
 	MOCK.secretsOn = true
 end)
 
+------------------------------------------------------------------------
+-- Timer bars: Weakened Soul and Renew along the top of the frame
+------------------------------------------------------------------------
+local function TimerSlot(btn, key)
+	for _, c in ipairs(btn.auraContainers or {}) do
+		local s = c.__slots and c.__slots[key]
+		if s then return s.button, s end
+	end
+end
+local function Rebuild()
+	ns.Auras:Refresh()
+	MOCK.RunTimers()
+end
+local function WS(extra)
+	local a = { spellId = 6788, name = "Weakened Soul", harmful = true, fromPlayer = true, duration = 15, expires = MOCK.time + 15 }
+	for k, v in pairs(extra or {}) do a[k] = v end
+	return a
+end
+local function Renew(extra)
+	local a = { spellId = 10929, name = "Renew", mine = true, fromPlayer = true, duration = 15, expires = MOCK.time + 15 }
+	for k, v in pairs(extra or {}) do a[k] = v end
+	return a
+end
+
+step("timer bars: defaults on; Weakened Soul on top and Renew under it, drain over the time left, clear on removal", function()
+	local D = ns.db.auras.timers
+	check(D.ws == true and D.renew == true and D.renewSource == "mine" and D.size == 5, "defaults")
+	MOCK.SetGroup(5, false)
+	MOCK.Fire("GROUP_ROSTER_UPDATE")
+	MOCK.UpdateAllHeaders()
+	MOCK.RunTimers()
+	Rebuild()
+	local btn = ButtonFor("party1")
+	local ws, wsSlot = TimerSlot(btn, "timerWS")
+	local rn, rnSlot = TimerSlot(btn, "timerRenew")
+	check(ws and rn, "no timer slots on the frame")
+	check(wsSlot.filter == "HARMFUL" and rnSlot.filter == "HELPFUL|PLAYER", "filters " .. wsSlot.filter .. " / " .. rnSlot.filter)
+	check(ws.__durationBar and ws.__durationBar.bar == ws.timerBar, "Weakened Soul bar not handed to the client")
+	check(ws.__durationBar.opts.direction == Enum.StatusBarTimerDirection.RemainingTime, "bar does not run down")
+	check(rn.__durationBar and rn.__durationBar.bar == rn.timerBar, "Renew bar not handed to the client")
+	check(ws.__points.ALL and ws.__points.ALL.rel == btn.visual.wsHolder, "Weakened Soul bar not on its holder")
+	check(rn.__points.ALL and rn.__points.ALL.rel == btn.visual.renewHolder, "Renew bar not on its holder")
+	local c = ns.Auras.WS_COLOR
+	check(c[2] < c[1] + 0.05 and c[3] > c[2], "Weakened Soul colour should not be green")
+	check(ns.Auras.RENEW_COLOR[2] > ns.Auras.RENEW_COLOR[1] + 0.4, "Renew colour should be green")
+
+	-- nothing on the player: both empty
+	MOCK.auras.party1 = {}
+	MOCK.ApplyAuras("party1")
+	check(not ws:IsShown() and not rn:IsShown(), "bars shown with no auras")
+	-- shielded and renewed: full, then half after 7.5 s
+	MOCK.auras.party1 = { WS(), Renew() }
+	MOCK.ApplyAuras("party1")
+	check(ws:IsShown() and rn:IsShown(), "bars not shown")
+	check(math.abs(MOCK.BarFill(ws.timerBar) - 1) < 1e-6 and math.abs(MOCK.BarFill(rn.timerBar) - 1) < 1e-6, "not full at the start")
+	MOCK.time = MOCK.time + 7.5
+	check(math.abs(MOCK.BarFill(ws.timerBar) - 0.5) < 1e-6, "Weakened Soul not half way: " .. MOCK.BarFill(ws.timerBar))
+	check(math.abs(MOCK.BarFill(rn.timerBar) - 0.5) < 1e-6, "Renew not half way")
+	-- recast Renew: back to full; Weakened Soul runs on
+	MOCK.auras.party1 = { WS({ expires = MOCK.time + 7.5 }), Renew() }
+	MOCK.ApplyAuras("party1")
+	check(math.abs(MOCK.BarFill(rn.timerBar) - 1) < 1e-6, "refresh did not reset Renew")
+	check(math.abs(MOCK.BarFill(ws.timerBar) - 0.5) < 1e-6, "Weakened Soul reset by a Renew refresh")
+	-- Weakened Soul runs out: its bar goes, Renew stays
+	MOCK.time = MOCK.time + 7.5
+	MOCK.auras.party1 = { Renew({ expires = MOCK.time + 7.5 }) }
+	MOCK.ApplyAuras("party1")
+	check(not ws:IsShown() and rn:IsShown(), "removal: Weakened Soul still shown or Renew gone")
+	MOCK.auras.party1 = {}
+	MOCK.ApplyAuras("party1")
+	check(not rn:IsShown(), "removal: Renew still shown")
+
+	-- other debuffs don't take the Weakened Soul bar: magic, a boss's, a long one; anyone's Weakened Soul does
+	MOCK.auras.party1 = {
+		{ spellId = 10894, harmful = true, fromPlayer = true, dispel = "Magic", duration = 12, expires = MOCK.time + 12 },
+		{ spellId = 20475, harmful = true, duration = 8, expires = MOCK.time + 8 },
+		{ spellId = 11196, harmful = true, fromPlayer = true, duration = 60, expires = MOCK.time + 60 },
+	}
+	MOCK.ApplyAuras("party1")
+	check(not ws:IsShown(), "another debuff took the Weakened Soul bar: " .. tostring(ws.__aura and ws.__aura.spellId))
+	table.insert(MOCK.auras.party1, WS({ mine = false }))
+	MOCK.ApplyAuras("party1")
+	check(ws:IsShown() and ws.__aura.spellId == 6788, "another priest's Weakened Soul not shown")
+	-- in combat too (the game hides debuff spell IDs on friendly players from addons)
+	MOCK.combat = true
+	MOCK.ApplyAuras("party1")
+	check(ws:IsShown() and ws.__aura.spellId == 6788, "Weakened Soul not shown in combat")
+	MOCK.combat = false
+	MOCK.auras.party1 = nil
+	MOCK.ApplyAuras("party1")
+end)
+
+step("timer bars: a never-secret Weakened Soul is picked by its ID; other ranks of Renew; mine only versus anyone's", function()
+	local A = ns.Auras
+	MOCK.secrecy[6788] = Enum.SecrecyLevel.NeverSecret
+	Rebuild()
+	local btn = ButtonFor("party1")
+	local ws, wsSlot = TimerSlot(btn, "timerWS")
+	check(wsSlot.opts.candidateFilters.includeSpellIDs and wsSlot.opts.candidateFilters.includeSpellIDs[6788], "not picked by ID")
+	MOCK.combat = true
+	MOCK.auras.party1 = { { spellId = 12345, harmful = true, fromPlayer = true, duration = 10, expires = MOCK.time + 10 }, WS() }
+	MOCK.ApplyAuras("party1")
+	check(ws:IsShown() and ws.__aura.spellId == 6788, "by ID in combat: wrong aura " .. tostring(ws.__aura and ws.__aura.spellId))
+	MOCK.combat = false
+	MOCK.secrecy[6788] = nil
+	Rebuild()
+	check(not TimerSlot(ButtonFor("party1"), "timerWS") or
+		not select(2, TimerSlot(ButtonFor("party1"), "timerWS")).opts.candidateFilters.includeSpellIDs, "ID filter kept for a secret spell")
+
+	-- every priest rank and the Forever versions are in the set
+	local set = A:RenewSet()
+	for _, id in ipairs({ 139, 6074, 6078, 10929, 25315, 425270 }) do check(set[id], "Renew " .. id .. " missing") end
+	check(not set[774], "Rejuvenation in the Renew set")
+
+	-- someone else's Renew: hidden with "mine", shown with "any"
+	btn = ButtonFor("party2")
+	MOCK.auras.party2 = { Renew({ mine = false, spellId = 6078 }) }
+	local rn = TimerSlot(btn, "timerRenew")
+	MOCK.ApplyAuras("party2")
+	check(not rn:IsShown(), "another player's Renew shown with 'mine only'")
+	ns.db.auras.timers.renewSource = "any"
+	Rebuild()
+	local rn2, slot = TimerSlot(btn, "timerRenew")
+	check(slot.filter == "HELPFUL", "any: filter " .. slot.filter)
+	MOCK.ApplyAuras("party2")
+	check(rn2:IsShown(), "another player's Renew not shown with 'any'")
+	-- a Rejuvenation never takes the Renew bar
+	MOCK.auras.party2 = { { spellId = 774, mine = true, duration = 12, expires = MOCK.time + 12 } }
+	MOCK.ApplyAuras("party2")
+	check(not rn2:IsShown(), "Rejuvenation took the Renew bar")
+	ns.db.auras.timers.renewSource = "mine"
+	Rebuild()
+	MOCK.auras.party2 = nil
+end)
+
+step("timer bars: secret times draw without errors; a client without duration bars shows a full band", function()
+	MOCK.auras.party1 = { WS({ duration = MOCK.S(15), expires = MOCK.S(MOCK.time + 15) }),
+		Renew({ duration = MOCK.S(15), expires = MOCK.S(MOCK.time + 6) }) }
+	local btn = ButtonFor("party1")
+	MOCK.combat = true
+	MOCK.ApplyAuras("party1")
+	MOCK.Fire("UNIT_AURA", "party1")
+	ns.Buttons:UpdateAll(btn)
+	local ws, rn = TimerSlot(btn, "timerWS"), TimerSlot(btn, "timerRenew")
+	check(ws:IsShown() and rn:IsShown(), "secret times: bars not shown")
+	check(MOCK.isSecret(rn.timerBar.__timer.d.duration), "the bar should get the secret as it is")
+	MOCK.combat = false
+	MOCK.Fire("PLAYER_REGEN_ENABLED")
+	-- no SetDurationBar: the bar is full while the aura is up
+	MOCK.noDurationBar = true
+	Rebuild()
+	ws = TimerSlot(ButtonFor("party1"), "timerWS")
+	check(ws.SetDurationBar == false and ws.timerBar, "test setup")
+	MOCK.ApplyAuras("party1")
+	check(ws:IsShown() and ws.timerBar:GetValue() == 1 and ws.timerBar.__timer == nil, "no duration bars: not a full band")
+	MOCK.noDurationBar = nil
+	Rebuild()
+	MOCK.auras.party1 = nil
+	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("timer bars: the settings turn each bar off; Renew moves to the top without Weakened Soul", function()
+	local T = ns.db.auras.timers
+	local v = ButtonFor("party1").visual
+	local px = v.renewHolder.__h
+	check(v.renewHolder.__points.TOPLEFT.y == -px, "Renew not under Weakened Soul")
+	T.ws = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(not TimerSlot(ButtonFor("party1"), "timerWS"), "Weakened Soul slot still built")
+	check(TimerSlot(ButtonFor("party1"), "timerRenew"), "Renew slot gone with Weakened Soul off")
+	check(v.renewHolder.__points.TOPLEFT.y == 0, "Renew not at the top with Weakened Soul off")
+	T.renew = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(not TimerSlot(ButtonFor("party1"), "timerRenew"), "Renew slot still built")
+	T.ws, T.renew = true, true
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(TimerSlot(ButtonFor("party1"), "timerWS") and v.renewHolder.__points.TOPLEFT.y == -px, "not back")
+	-- the options page has the settings
+	ns.Options:Open("auras")
+	local found = {}
+	for _, w in ipairs(MOCK.widgets) do
+		local t = w.__text
+		if type(t) == "string" and (t:find("Weakened Soul bar", 1, true) or t:find("Renew bar", 1, true)
+			or t == "Whose Renew" or t == "Bar thickness") then found[t] = true end
+	end
+	local n = 0
+	for _ in pairs(found) do n = n + 1 end
+	check(n >= 4, "options page misses timer bar settings, found " .. n)
+	ns.app:Close()
+end)
+
+step("timer bars: thickness scales with the frame height, sits on the health bar and leaves the frame size alone", function()
+	local A = ns.Auras
+	check(A.TimerBarPx(5, 44) == 5 and A.TimerBarPx(5, 48) == 5 and A.TimerBarPx(5, 42) == 5 and A.TimerBarPx(5, 34) == 4, "default sizes")
+	local L = ns.db.layouts.party
+	local oldH, oldW = L.height, L.width
+	local btn = ButtonFor("party1")
+	local v = btn.visual
+	for _, case in ipairs({ { 20, 2 }, { 80, 9 } }) do
+		L.height = case[1]
+		ns:ApplySettingsNow("layout")
+		MOCK.RunTimers()
+		check(v.wsHolder.__h == case[2] and v.renewHolder.__h == case[2], ("height %d: bars %s / %s, want %d"):format(case[1],
+			tostring(v.wsHolder.__h), tostring(v.renewHolder.__h), case[2]))
+		check(v.wsHolder.__points.TOPLEFT.rel == v.health and v.wsHolder.__points.TOPRIGHT.rel == v.health
+			and v.wsHolder.__points.TOPLEFT.y == 0, "Weakened Soul bar not along the top of the health bar")
+		check(v.renewHolder.__points.TOPLEFT.y == -case[2], "Renew not right under Weakened Soul")
+		check(btn:GetHeight() == case[1] and btn:GetWidth() == oldW, "frame size changed: " .. btn:GetWidth() .. "x" .. btn:GetHeight())
+	end
+	-- thicker setting, through the slider's scope (no aura rebuild needed)
+	L.height = 44
+	ns.db.auras.timers.size = 8
+	local rev = A.rev
+	ns:ApplySettingsNow("appearance")
+	check(v.wsHolder.__h == 8 and A.rev == rev, "thickness: " .. tostring(v.wsHolder.__h))
+	ns.db.auras.timers.size = 5
+	L.height, L.width = oldH, oldW
+	ns:ApplySettingsNow("layout")
+	MOCK.RunTimers()
+	check(v.wsHolder.__h == A.TimerBarPx(5, oldH), "not back to the default")
+end)
+
+step("timer bars: preview frames show them, and follow the settings", function()
+	local function count()
+		local ws, rn = 0, 0
+		for _, w in ipairs(MOCK.widgets) do
+			if w.fake and w:IsVisible() then
+				if w.visual.fakeWS:IsVisible() then ws = ws + 1 end
+				if w.visual.fakeRenew:IsVisible() then rn = rn + 1 end
+			end
+		end
+		return ws, rn
+	end
+	ns.TestMode:Start(20)
+	local ws, rn = count()
+	check(ws > 0 and rn > 0, ("preview: %d Weakened Soul, %d Renew bars"):format(ws, rn))
+	ns.db.auras.timers.ws = false
+	ns.db.auras.timers.renew = false
+	ns.TestMode:Relayout()
+	ws, rn = count()
+	check(ws == 0 and rn == 0, "preview shows bars that are turned off")
+	ns.db.auras.timers.ws, ns.db.auras.timers.renew = true, true
+	ns.TestMode:Stop()
+end)
+
+step("timer bars: cost with 40 frames (no per-frame Lua; layout and rebuild timed)", function()
+	MOCK.SetGroup(40, true)
+	MOCK.Fire("GROUP_ROSTER_UPDATE")
+	MOCK.RunTimers()
+	MOCK.UpdateAllHeaders()
+	MOCK.RunTimers()
+	local shown = {}
+	for _, b in ipairs(ns.Buttons.all) do if b.unit and b:IsVisible() then shown[#shown + 1] = b end end
+	check(#shown >= 40, "40 frames expected, got " .. #shown)
+	local T = ns.db.auras.timers
+	local function rebuildTime()
+		local t0 = os.clock()
+		for _ = 1, 10 do Rebuild() end
+		return (os.clock() - t0) / 10
+	end
+	T.ws, T.renew = false, false
+	local off = rebuildTime()
+	T.ws, T.renew = true, true
+	local on = rebuildTime()
+	-- the bars' own layout pass for 40 frames (a frame size change)
+	local t0 = os.clock()
+	for _ = 1, 100 do
+		for _, b in ipairs(shown) do b.visual.timerPx = nil; ns.Auras:LayoutTimers(b) end
+	end
+	local layout = (os.clock() - t0) / 100
+	-- nothing of ours runs per frame or per aura change: no OnUpdate on the bars, holders or slot buttons
+	local onUpdates = 0
+	for _, b in ipairs(shown) do
+		local v = b.visual
+		for _, f in ipairs({ v.wsHolder, v.renewHolder, (TimerSlot(b, "timerWS")), (TimerSlot(b, "timerRenew")) }) do
+			if f.__scripts.OnUpdate then onUpdates = onUpdates + 1 end
+			if f.timerBar and f.timerBar.__scripts.OnUpdate then onUpdates = onUpdates + 1 end
+		end
+	end
+	check(onUpdates == 0, onUpdates .. " OnUpdate scripts")
+	print(("         40 frames: rebuild %.2f ms with bars, %.2f ms without; bar layout %.3f ms; OnUpdate scripts %d")
+		:format(on * 1000, off * 1000, layout * 1000, onUpdates))
+	MOCK.SetGroup(5, false)
+	MOCK.Fire("GROUP_ROSTER_UPDATE")
+	MOCK.UpdateAllHeaders()
+	MOCK.RunTimers()
+end)
+
 step("logout strips defaults", function()
 	MOCK.Fire("PLAYER_LOGOUT")
 	local p = KhaliaRaidFramesDB.profiles.Default

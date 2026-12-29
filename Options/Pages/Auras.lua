@@ -172,6 +172,23 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 	W.Toggle(s, Bind("auras.buffs.swipe", "auras", { label = "Time left as a swipe", keywords = { "cooldown", "spiral", "timer", "duration" }, disabled = noBuffs }))
 	Pos(s, "auras.buffs", true, noBuffs)
 
+	W.Header(s, "Timer bars", "Bands along the top of the frame that run down as the time passes, in combat too.",
+		{ "weakened soul", "renew", "bar", "band", "timer", "duration", "shield", "hot" })
+	local noTimers = function() local T = ns.db.auras.timers; return not ns.db.auras.enabled or not (T.ws or T.renew) end
+	W.Toggle(s, Bind("auras.timers.ws", "auras", {
+		label = "Weakened Soul bar (lavender, at the top)",
+		desc = "Anyone's Weakened Soul: it stops your Power Word: Shield whoever put it there.",
+		disabled = Off(),
+	}))
+	W.Toggle(s, Bind("auras.timers.renew", "auras", { label = "Renew bar (green, under it)", disabled = Off() }))
+	W.Dropdown(s, Bind("auras.timers.renewSource", "auras", {
+		label = "Whose Renew",
+		items = { { value = "mine", text = "Mine only" }, { value = "any", text = "Anyone's" } },
+		disabled = Off("timers.renew"),
+	}))
+	W.Slider(s, Bind("auras.timers.size", "appearance", { label = "Bar thickness", min = 2, max = 10, step = 1, disabled = noTimers }))
+	W.Note(s, "In pixels on a 44 pixel high frame; smaller and larger frames get thinner and thicker bars.", T.muted)
+
 	W.Header(s, "Raid buffs", "Long buffs like Fortitude and Arcane Intellect in a row beside each frame, so you can see who needs a rebuff. In a party; in a raid only if you turn it on.")
 	local noRaidBuffs = Off("raidbuffs.enabled")
 	W.Toggle(s, Bind("auras.raidbuffs.enabled", "auras", { label = "Show raid buffs beside the frames", disabled = Off() }))
