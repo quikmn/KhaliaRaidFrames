@@ -2696,9 +2696,9 @@ local function Renew(extra)
 	return a
 end
 
-step("timer bars: defaults on; Weakened Soul on top and Renew under it, drain over the time left, clear on removal", function()
+step("timer bars: defaults on; Renew on top and Weakened Soul under it, drain over the time left, clear on removal", function()
 	local D = ns.db.auras.timers
-	check(D.ws == true and D.renew == true and D.renewSource == "mine" and D.size == 5, "defaults")
+	check(D.ws == true and D.renew == true and D.renewSource == "mine" and D.size == 4, "defaults")
 	MOCK.SetGroup(5, false)
 	MOCK.Fire("GROUP_ROSTER_UPDATE")
 	MOCK.UpdateAllHeaders()
@@ -2833,25 +2833,25 @@ step("timer bars: secret times draw without errors; a client without duration ba
 	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
-step("timer bars: the settings turn each bar off; Renew moves to the top without Weakened Soul", function()
+step("timer bars: the settings turn each bar off; Weakened Soul moves to the top without Renew", function()
 	local T = ns.db.auras.timers
 	local v = ButtonFor("party1").visual
-	local px = v.renewHolder.__h
-	check(v.renewHolder.__points.TOPLEFT.y == -px, "Renew not under Weakened Soul")
-	T.ws = false
-	ns:ApplySettingsNow("auras")
-	MOCK.RunTimers()
-	check(not TimerSlot(ButtonFor("party1"), "timerWS"), "Weakened Soul slot still built")
-	check(TimerSlot(ButtonFor("party1"), "timerRenew"), "Renew slot gone with Weakened Soul off")
-	check(v.renewHolder.__points.TOPLEFT.y == 0, "Renew not at the top with Weakened Soul off")
+	local px = v.wsHolder.__h
+	check(v.wsHolder.__points.TOPLEFT.y == -px and v.renewHolder.__points.TOPLEFT.y == 0, "Weakened Soul not under Renew")
 	T.renew = false
 	ns:ApplySettingsNow("auras")
 	MOCK.RunTimers()
 	check(not TimerSlot(ButtonFor("party1"), "timerRenew"), "Renew slot still built")
+	check(TimerSlot(ButtonFor("party1"), "timerWS"), "Weakened Soul slot gone with Renew off")
+	check(v.wsHolder.__points.TOPLEFT.y == 0, "Weakened Soul not at the top with Renew off")
+	T.ws = false
+	ns:ApplySettingsNow("auras")
+	MOCK.RunTimers()
+	check(not TimerSlot(ButtonFor("party1"), "timerWS"), "Weakened Soul slot still built")
 	T.ws, T.renew = true, true
 	ns:ApplySettingsNow("auras")
 	MOCK.RunTimers()
-	check(TimerSlot(ButtonFor("party1"), "timerWS") and v.renewHolder.__points.TOPLEFT.y == -px, "not back")
+	check(TimerSlot(ButtonFor("party1"), "timerRenew") and v.wsHolder.__points.TOPLEFT.y == -px, "not back")
 	-- the options page has the settings
 	ns.Options:Open("auras")
 	local found = {}
@@ -2868,20 +2868,20 @@ end)
 
 step("timer bars: thickness scales with the frame height, sits on the health bar and leaves the frame size alone", function()
 	local A = ns.Auras
-	check(A.TimerBarPx(5, 44) == 5 and A.TimerBarPx(5, 48) == 5 and A.TimerBarPx(5, 42) == 5 and A.TimerBarPx(5, 34) == 4, "default sizes")
+	check(A.TimerBarPx(4, 44) == 4 and A.TimerBarPx(4, 48) == 4 and A.TimerBarPx(4, 42) == 4 and A.TimerBarPx(4, 34) == 3, "default sizes")
 	local L = ns.db.layouts.party
 	local oldH, oldW = L.height, L.width
 	local btn = ButtonFor("party1")
 	local v = btn.visual
-	for _, case in ipairs({ { 20, 2 }, { 80, 9 } }) do
+	for _, case in ipairs({ { 20, 2 }, { 80, 7 } }) do
 		L.height = case[1]
 		ns:ApplySettingsNow("layout")
 		MOCK.RunTimers()
 		check(v.wsHolder.__h == case[2] and v.renewHolder.__h == case[2], ("height %d: bars %s / %s, want %d"):format(case[1],
 			tostring(v.wsHolder.__h), tostring(v.renewHolder.__h), case[2]))
-		check(v.wsHolder.__points.TOPLEFT.rel == v.health and v.wsHolder.__points.TOPRIGHT.rel == v.health
-			and v.wsHolder.__points.TOPLEFT.y == 0, "Weakened Soul bar not along the top of the health bar")
-		check(v.renewHolder.__points.TOPLEFT.y == -case[2], "Renew not right under Weakened Soul")
+		check(v.renewHolder.__points.TOPLEFT.rel == v.health and v.renewHolder.__points.TOPRIGHT.rel == v.health
+			and v.renewHolder.__points.TOPLEFT.y == 0, "Renew bar not along the top of the health bar")
+		check(v.wsHolder.__points.TOPLEFT.y == -case[2], "Weakened Soul not right under Renew")
 		check(btn:GetHeight() == case[1] and btn:GetWidth() == oldW, "frame size changed: " .. btn:GetWidth() .. "x" .. btn:GetHeight())
 	end
 	-- thicker setting, through the slider's scope (no aura rebuild needed)
@@ -2890,11 +2890,11 @@ step("timer bars: thickness scales with the frame height, sits on the health bar
 	local rev = A.rev
 	ns:ApplySettingsNow("appearance")
 	check(v.wsHolder.__h == 8 and A.rev == rev, "thickness: " .. tostring(v.wsHolder.__h))
-	ns.db.auras.timers.size = 5
+	ns.db.auras.timers.size = 4
 	L.height, L.width = oldH, oldW
 	ns:ApplySettingsNow("layout")
 	MOCK.RunTimers()
-	check(v.wsHolder.__h == A.TimerBarPx(5, oldH), "not back to the default")
+	check(v.wsHolder.__h == A.TimerBarPx(4, oldH), "not back to the default")
 end)
 
 step("timer bars: preview frames show them, and follow the settings", function()

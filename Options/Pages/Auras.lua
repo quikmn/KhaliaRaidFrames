@@ -176,11 +176,11 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 		{ "weakened soul", "renew", "bar", "band", "timer", "duration", "shield", "hot" })
 	local noTimers = function() local T = ns.db.auras.timers; return not ns.db.auras.enabled or not (T.ws or T.renew) end
 	W.Toggle(s, Bind("auras.timers.ws", "auras", {
-		label = "Weakened Soul bar (lavender, at the top)",
+		label = "Weakened Soul bar (lavender, under Renew)",
 		desc = "Anyone's Weakened Soul: it stops your Power Word: Shield whoever put it there.",
 		disabled = Off(),
 	}))
-	W.Toggle(s, Bind("auras.timers.renew", "auras", { label = "Renew bar (green, under it)", disabled = Off() }))
+	W.Toggle(s, Bind("auras.timers.renew", "auras", { label = "Renew bar (green, at the top)", disabled = Off() }))
 	W.Dropdown(s, Bind("auras.timers.renewSource", "auras", {
 		label = "Whose Renew",
 		items = { { value = "mine", text = "Mine only" }, { value = "any", text = "Anyone's" } },

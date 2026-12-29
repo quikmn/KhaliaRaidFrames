@@ -1,5 +1,9 @@
 # Khalia Raid Frames
 
+## v0.12.3 (2026-12-29)
+- Timer bars swapped: Renew in green at the very top, Weakened Soul in lavender right under it.
+- The bars are 1 pixel thinner: 4 pixels on a 44 pixel high frame (3 on 40-player raid frames). A thickness you set yourself is kept.
+
 ## v0.12.2 (2026-12-29)
 - Timer bars along the top of each frame: Weakened Soul in lavender at the very top, Renew in green right under it. Each bar is full when the spell goes on and runs down to empty as its time passes, in combat too. A recast Renew fills its bar again; the bar goes when the spell ends.
 - The Weakened Soul bar shows anyone's Weakened Soul, since it stops your Power Word: Shield whoever cast it. The Renew bar shows your own Renew; set it to anyone's under Auras > Timer bars.

@@ -39,10 +39,10 @@ ns.Defaults.auras = {
 			might = true, wisdom = true, kings = true, light = true },
 		extra = {} },
 	missingBuff = true, -- mark players missing your class's long buff (Modules/MissingBuff.lua)
-	-- Timer bars along the top of the frame: Weakened Soul (anyone's) on top, Renew under it. They drain as the
+	-- Timer bars along the top of the frame: Renew on top, Weakened Soul (anyone's) under it. They drain as the
 	-- time runs out. size = thickness in pixels on a 44 pixel high frame (scaled with the frame's height).
 	-- renewSource = "mine" | "any"
-	timers = { ws = true, renew = true, renewSource = "mine", size = 5 },
+	timers = { ws = true, renew = true, renewSource = "mine", size = 4 },
 	boss    = { enabled = true, size = 20, point = "CENTER", x = 0, y = 0 },
 	defensive = { enabled = true, size = 16, point = "LEFT", x = 2, y = 0 },
 	-- icon: a big icon of the debuff you can dispel in the middle of the frame, edged in its type's colour, pulsing
@@ -247,7 +247,7 @@ A.RENEW_NAMES = { "Renew", "Erneuerung", "Rénovation", "Renovar", "Rinnovamento
 -- Thickness in pixels for a frame this high: `size` at 44 pixels, scaled, at least 2, at most a quarter of the frame.
 function A.TimerBarPx(size, height)
 	height = height or A.TIMER_REF_HEIGHT
-	local px = math.floor((size or 5) * height / A.TIMER_REF_HEIGHT + 0.5)
+	local px = math.floor((size or 4) * height / A.TIMER_REF_HEIGHT + 0.5)
 	return math.max(2, math.min(px, math.floor(height / 4)))
 end
 
@@ -286,17 +286,17 @@ function A:LayoutTimers(btn)
 	local cfg = ns.db.auras.timers or ns.Defaults.auras.timers
 	local L = btn.khaliaLayout or ns.db.layouts.party
 	local px = A.TimerBarPx(cfg.size, L.height)
-	if v.timerPx == px and v.timerWS == (cfg.ws and true or false) then return end
-	v.timerPx, v.timerWS = px, cfg.ws and true or false
-	local top = cfg.ws and -px or 0 -- Renew sits under the Weakened Soul bar, or at the top when that one is off
-	v.wsHolder:ClearAllPoints()
-	v.wsHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
-	v.wsHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
-	v.wsHolder:SetHeight(px)
+	if v.timerPx == px and v.timerRenew == (cfg.renew and true or false) then return end
+	v.timerPx, v.timerRenew = px, cfg.renew and true or false
+	local top = cfg.renew and -px or 0 -- Weakened Soul sits under the Renew bar, or at the top when that one is off
 	v.renewHolder:ClearAllPoints()
-	v.renewHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, top)
-	v.renewHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, top)
+	v.renewHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, 0)
+	v.renewHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, 0)
 	v.renewHolder:SetHeight(px)
+	v.wsHolder:ClearAllPoints()
+	v.wsHolder:SetPoint("TOPLEFT", v.health, "TOPLEFT", 0, top)
+	v.wsHolder:SetPoint("TOPRIGHT", v.health, "TOPRIGHT", 0, top)
+	v.wsHolder:SetHeight(px)
 end
 
 -- A dark track the size of the holder with the coloured bar on it. Full until the client drives it, so a client
