@@ -281,6 +281,8 @@ end
 ------------------------------------------------------------------------
 -- Layout (sizes, fonts, anchors) - safe to call any time (visuals aren't protected)
 ------------------------------------------------------------------------
+B.CENTER_ICON_SHARE = 0.4
+B.MISSING_SIZE = 10 -- the missing-buff mark (Modules/MissingBuff.lua), before scaling to the frame's height
 function B:ApplyLayout(btn)
 	local A = Appearance()
 	local L = btn.khaliaLayout or ns.db.layouts.party
@@ -343,7 +345,9 @@ function B:ApplyLayout(btn)
 	v.healthText:SetPoint("CENTER", v.health, "CENTER", 0, -6)
 
 	-- Icons
-	local rs = A.roleIconSize
+	-- icons follow the frame's height (smaller on low frames), see Auras.IconPx
+	local Px = ns.Auras and ns.Auras.IconPx or function(s) return s end
+	local rs = Px(A.roleIconSize, h)
 	v.role:SetSize(rs, rs)
 	v.role:ClearAllPoints()
 	v.role:SetPoint(A.roleIconPoint, v.health, A.roleIconPoint, A.roleIconPoint:find("LEFT") and 2 or -2, A.roleIconPoint:find("TOP") and -2 or 2)
@@ -355,10 +359,12 @@ function B:ApplyLayout(btn)
 	else
 		v.leader:SetPoint("LEFT", v.role, "RIGHT", 1, 0)
 	end
-	v.raidIcon:SetSize(A.raidIconSize, A.raidIconSize)
+	local ri = Px(A.raidIconSize, h)
+	v.raidIcon:SetSize(ri, ri)
 	v.raidIcon:ClearAllPoints()
 	v.raidIcon:SetPoint(A.raidIconPoint, v.health, A.raidIconPoint, 0, A.raidIconPoint:find("TOP") and 2 or 0)
-	local rc = math.min(w, h) * 0.6
+	-- ready check, rez and summon in the middle: 40 % of the frame's height (was 60 %)
+	local rc = math.floor(math.min(w, h) * B.CENTER_ICON_SHARE + 0.5)
 	v.ready:SetSize(rc, rc)
 	v.ready:ClearAllPoints()
 	v.ready:SetPoint("CENTER", v.health)
@@ -368,6 +374,10 @@ function B:ApplyLayout(btn)
 	v.summon:SetSize(rc, rc)
 	v.summon:ClearAllPoints()
 	v.summon:SetPoint("CENTER", v.health)
+	if v.missing then
+		local m = Px(B.MISSING_SIZE, h)
+		v.missing:SetSize(m, m)
+	end
 
 	v.target.border:SetColor(unpack(A.targetHighlightColor))
 	v.target.border:SetSize(math.max(1, bs + 1))

@@ -59,6 +59,17 @@ local function MakeFake(i)
 	v.fakeDebuff = v.over:CreateTexture(nil, "OVERLAY")
 	v.fakeDebuff:SetTexture("Interface\\Icons\\Spell_Shadow_ShadowWordPain")
 	v.fakeDebuff:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- a debuff you can't dispel shows in the debuff row, beside the other one
+	v.fakeDebuff2 = v.over:CreateTexture(nil, "OVERLAY")
+	v.fakeDebuff2:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- the raid buff row beside the frame: two long buffs
+	v.fakeRaidBuff = {}
+	for k, icon in ipairs({ "Spell_Holy_WordFortitude", "Spell_Nature_Regeneration" }) do
+		local t = v.over:CreateTexture(nil, "OVERLAY")
+		t:SetTexture("Interface\\Icons\\" .. icon)
+		t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		v.fakeRaidBuff[k] = t
+	end
 	v.fakeHot = v.over:CreateTexture(nil, "OVERLAY")
 	v.fakeHot:SetTexture("Interface\\Icons\\Spell_Nature_Rejuvenation")
 	v.fakeHot:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -69,8 +80,9 @@ local function MakeFake(i)
 	local big = CreateFrame("Frame", nil, v.over)
 	big:SetFrameLevel(v.over:GetFrameLevel() + 6)
 	big.edge = U.Solid(big, "BACKGROUND", 1, 1, 1, 1)
-	big.edge:SetPoint("TOPLEFT", -2, 2)
-	big.edge:SetPoint("BOTTOMRIGHT", 2, -2)
+	local e = ns.Auras.DISPEL_ICON_EDGE
+	big.edge:SetPoint("TOPLEFT", -e, e)
+	big.edge:SetPoint("BOTTOMRIGHT", e, -e)
 	big.icon = big:CreateTexture(nil, "ARTWORK")
 	big.icon:SetAllPoints()
 	big.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -184,29 +196,66 @@ local function Render(btn)
 	v.target:SetShown(false)
 	v.aggro:SetShown(A.aggroBorder and d.role == "TANK" and not A.aggroSkipTanks)
 
-	-- Fake auras following the aura settings
+	-- Fake auras following the aura settings, sized to the frame's height like the real ones
 	local D = ns.db.auras
+	local Au = ns.Auras
+	local h = L.height
+	local alive = not d.dead and not d.offline
+	-- a debuff type you can dispel goes in the middle (with "anyone's", every type does); the others join the row
+	local mine = D.dispel.onlyMine and Au.BigIconTypes() or nil
+	local canDispel = d.dispel and (not D.dispel.onlyMine or (mine and mine[d.dispel])) and true or false
 	local deb = D.debuffs
-	v.fakeDebuff:SetSize(deb.size, deb.size)
+	local ds = Au.IconPx(deb.size, h)
+	local rowOn = D.enabled and deb.enabled and alive
+	v.fakeDebuff:SetSize(ds, ds)
 	v.fakeDebuff:ClearAllPoints()
-	v.fakeDebuff:SetPoint(deb.point, ns.Auras.IconAnchor(v, deb.point), deb.point, deb.x, deb.y)
-	v.fakeDebuff:SetShown(D.enabled and deb.enabled and d.debuff and not d.dead and not d.offline)
+	v.fakeDebuff:SetPoint(deb.point, Au.IconAnchor(v, deb.point), deb.point, deb.x, deb.y)
+	v.fakeDebuff:SetShown(rowOn and d.debuff and true or false)
+	local second = rowOn and d.dispel and not canDispel
+	if second then
+		v.fakeDebuff2:SetTexture("Interface\\Icons\\" .. (DISPEL_ICONS[d.dispel] or "INV_Misc_QuestionMark"))
+		v.fakeDebuff2:SetSize(ds, ds)
+		v.fakeDebuff2:ClearAllPoints()
+		if d.debuff then
+			local dir = Au.InwardGrow(deb.point)
+			if deb.grow and deb.grow ~= "AUTO" then dir = deb.grow end
+			local gx = (dir == "RIGHT" and 1) or (dir == "LEFT" and -1) or 0
+			local gy = (dir == "UP" and 1) or (dir == "DOWN" and -1) or 0
+			v.fakeDebuff2:SetPoint(deb.point, v.fakeDebuff, deb.point, gx * (ds + 1), gy * (ds + 1))
+		else
+			v.fakeDebuff2:SetPoint(deb.point, Au.IconAnchor(v, deb.point), deb.point, deb.x, deb.y)
+		end
+	end
+	v.fakeDebuff2:SetShown(second and true or false)
+	-- raid buffs beside the frame (party only, like the real row)
+	local rb = D.raidbuffs
+	local rbs = Au.IconPx(rb.size, h)
+	local rbOn = D.enabled and rb.enabled and (rb.inRaid or T.size <= 5) and alive and d.role ~= "DAMAGER"
+	for k, t in ipairs(v.fakeRaidBuff) do
+		t:SetSize(rbs, rbs)
+		t:ClearAllPoints()
+		local left = rb.side == "LEFT"
+		local off = 2 + (k - 1) * (rbs + 1)
+		if left then t:SetPoint("TOPRIGHT", btn, "TOPLEFT", -off, 0) else t:SetPoint("TOPLEFT", btn, "TOPRIGHT", off, 0) end
+		t:SetShown(rbOn and k <= (rb.max or 6) and true or false)
+	end
 	local hot = D.buffs
-	v.fakeHot:SetSize(hot.size, hot.size)
+	local hs = Au.IconPx(hot.size, h)
+	v.fakeHot:SetSize(hs, hs)
 	v.fakeHot:ClearAllPoints()
 	v.fakeHot:SetPoint(hot.point, ns.Auras.IconAnchor(v, hot.point), hot.point, hot.x, hot.y)
 	v.fakeHot:SetShown(D.enabled and hot.enabled and d.hot and not d.dead and not d.offline)
-	local showDispel = D.enabled and D.dispel.enabled and d.dispel and not d.dead and not d.offline
+	local showDispel = D.enabled and D.dispel.enabled and canDispel and alive
 	local style = D.dispel.style
 	v.fakeDispel:SetShown(showDispel and style ~= "overlay" and true or false)
 	v.fakeDispelTint:SetShown(showDispel and (style == "overlay" or style == "both") and true or false)
 	local big = v.fakeDispelIcon
-	if D.enabled and D.dispel.icon and d.dispel and not d.dead and not d.offline then
+	if D.enabled and D.dispel.icon and canDispel and alive then
 		local col = D.dispel.colors[d.dispel] or { 1, 1, 1, 1 }
-		local size = D.dispel.iconSize or 24
+		local size = Au.IconPx(D.dispel.iconSize or 14, h)
 		big:SetSize(size, size)
 		big:ClearAllPoints()
-		big:SetPoint("CENTER", v.health, "CENTER")
+		big:SetPoint("CENTER", v.health, "CENTER", 0, Au.DispelIconY(size))
 		big.edge:SetVertexColor(col[1], col[2], col[3], 1)
 		big.icon:SetTexture("Interface\\Icons\\" .. (DISPEL_ICONS[d.dispel] or "INV_Misc_QuestionMark"))
 		big:Show()
@@ -215,7 +264,7 @@ local function Render(btn)
 	end
 	-- the bars of the rows that are on: your own HoT where d.hot, Weakened Soul where d.ws, other players' HoTs
 	-- on their own frames (d.others)
-	local alive = D.enabled and not d.dead and not d.offline
+	local barsOn = D.enabled and alive
 	local on = v.timerRowOn or {}
 	for row, f in pairs(v.fakeTimer) do
 		local up
@@ -223,7 +272,7 @@ local function Render(btn)
 		elseif row:sub(1, 5) == "other" then up, f.left = d.others[row] ~= nil, d.others[row]
 		else up, f.left = d.hot, row == "regrowth" and d.renewLeft * 0.6 or d.renewLeft end
 		f.bar:SetValue(f.left or 1)
-		f:SetShown(alive and on[row] and up and true or false)
+		f:SetShown(barsOn and on[row] and up and true or false)
 	end
 	if showDispel then
 		local col = D.dispel.colors[d.dispel] or { 1, 1, 1, 1 }

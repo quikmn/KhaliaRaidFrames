@@ -608,7 +608,7 @@ step("priests get a Prayer of Mending icon once, top right, out of the buff row"
 	ns.db.auras.mendingAdded = nil
 	check(ns.Auras:AddMending(), "not added")
 	local ind = ns.db.auras.indicators[1]
-	check(ind and ind.style == "icon" and ind.point == "TOPRIGHT" and ind.size >= 18, "wrong indicator")
+	check(ind and ind.style == "icon" and ind.point == "TOPRIGHT" and ind.size == ns.Auras.MENDING_SIZE, "wrong indicator")
 	check(not ns.Auras:AddMending(), "added twice")
 	wipe(ns.db.auras.indicators)
 	check(not ns.Auras:AddMending(), "came back after being removed")
@@ -3091,12 +3091,12 @@ step("HoT bars: a spell or the bottom stack turned off; the others close up; bot
 	check(v.bottomEdge.__points.BOTTOMLEFT.rel == v.health and Y(v.bottomEdge, "BOTTOM") == 3 * px, "bottom edge "
 		.. tostring(Y(v.bottomEdge, "BOTTOM")))
 	check(Y(v.topEdge, "TOP") == -3 * px, "top edge " .. tostring(Y(v.topEdge, "TOP")))
-	-- the debuff row (bottom left by default) hangs from the bottom edge
+	-- the debuff row (bottom right by default) hangs from the bottom edge
 	local deb
 	for _, c in ipairs(ButtonFor("party1").auraContainers) do
 		if c.__groups and c.__groups.debuffs then deb = c end
 	end
-	check(deb and deb.__points.BOTTOMLEFT and deb.__points.BOTTOMLEFT.rel == v.bottomEdge, "debuffs not above the bottom bars")
+	check(deb and deb.__points.BOTTOMRIGHT and deb.__points.BOTTOMRIGHT.rel == v.bottomEdge, "debuffs not above the bottom bars")
 
 	-- Rejuvenation off: Regrowth takes its place in both stacks
 	T.rejuv = false
@@ -3214,6 +3214,59 @@ step("HoT bars: settings saved with \"Whose Renew\" upgrade", function()
 	local a, b = sv.profiles.A.auras.timers, sv.profiles.B.auras.timers
 	check(a.renewSource == nil and a.others == true, "any: others not on")
 	check(b.renewSource == nil and b.others == nil and b.size == 6, "mine: wrong")
+end)
+
+step("icons: smaller defaults that follow the frame's height; dispellable debuffs in the middle, the rest in the row", function()
+	local A = ns.Auras
+	check(A.IconPx(12, 48) == 12 and A.IconPx(12, 44) == 12 and A.IconPx(12, 34) == 9 and A.IconPx(10, 20) == 5,
+		"IconPx: " .. A.IconPx(12, 34) .. " / " .. A.IconPx(10, 20))
+	local D = ns.Defaults.auras
+	check(D.dispel.iconSize == 14 and D.dispel.thickness == 1 and D.debuffs.size == 12 and D.buffs.size == 11
+		and D.raidbuffs.size == 12 and D.debuffs.point == "BOTTOMRIGHT" and D.debuffs.x == -2
+		and D.buffs.point == "TOPLEFT" and D.buffs.x == 2, "defaults")
+	AsClass("PRIEST")
+	local L = ns.db.layouts.party
+	local oldH = L.height
+	local btn = ButtonFor("party1")
+	local icon = TimerSlot(btn, "dispelIcon")
+	check(icon and icon:GetWidth() == A.IconPx(14, L.height), "middle icon " .. tostring(icon and icon:GetWidth()))
+	-- a lower frame builds its icons again, smaller
+	L.height = 34
+	ns:ApplySettingsNow("layout")
+	MOCK.RunTimers()
+	icon = TimerSlot(btn, "dispelIcon")
+	check(icon and icon:GetWidth() == 11, "middle icon at 34 px: " .. tostring(icon and icon:GetWidth()))
+	check(btn.visual.role:GetWidth() == A.IconPx(10, 34), "role icon " .. btn.visual.role:GetWidth())
+	L.height = oldH
+	ns:ApplySettingsNow("layout")
+	MOCK.RunTimers()
+	-- preview, as a priest: Magic in the middle with the border; Poison (a priest can't remove it) in the debuff row
+	ns.TestMode:Start(5)
+	local seen = {}
+	for _, w in ipairs(MOCK.widgets) do
+		if w.fake and w:IsVisible() and w.data and w.data.dispel then
+			local v = w.visual
+			seen[w.data.dispel] = { mid = v.fakeDispelIcon:IsShown(), row = v.fakeDebuff2:IsShown(), edge = v.fakeDispel.top:IsShown() }
+		end
+	end
+	check(seen.Magic and seen.Magic.mid and seen.Magic.edge and not seen.Magic.row, "preview: Magic not in the middle")
+	check(seen.Poison and not seen.Poison.mid and not seen.Poison.edge and seen.Poison.row, "preview: Poison not in the row")
+	ns.TestMode:Stop()
+	check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("icons: settings saved before 0.12.6 upgrade", function()
+	local sv = { schema = 8, profiles = {
+		A = { auras = { debuffs = { x = 5 }, buffs = { x = -4 }, indicators = { { name = "Prayer of Mending", size = 20, spells = { 1 } } } } },
+		B = { auras = { debuffs = { y = -2, size = 18 }, indicators = { { name = "Prayer of Mending", size = 24, spells = { 1 } } } } },
+		C = {} }, chars = {} }
+	ns.Database:Migrate(sv)
+	check(sv.schema == ns.Database.SCHEMA, "schema not bumped")
+	local a, b = sv.profiles.A.auras, sv.profiles.B.auras
+	check(a.debuffs.point == "BOTTOMLEFT" and a.debuffs.x == 5, "a nudged debuff row lost its side")
+	check(a.buffs.point == "TOPRIGHT" and a.buffs.x == -4, "a nudged buff row lost its side")
+	check(b.debuffs.point == nil and b.debuffs.y == -2 and b.debuffs.size == 18, "a size or nudge set by hand changed")
+	check(a.indicators[1].size == 14 and b.indicators[1].size == 24, "Prayer of Mending size")
 end)
 
 step("logout strips defaults", function()

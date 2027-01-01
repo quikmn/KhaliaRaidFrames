@@ -1,5 +1,15 @@
 # Khalia Raid Frames
 
+## v0.12.6 (2027-01-01)
+- The debuff you can remove shows as a small icon in the middle of the frame: 14 pixels (was 24), with a 1 pixel edge in its type's colour (was 2) and a fainter, tighter pulse. It sits a little above the health text, so the name and the health stay readable. The frame's dispel border is 1 pixel (was 2).
+- Debuffs you can't remove (your class can't dispel that type) go in the debuff row at the bottom right of the frame, growing to the left (was bottom left, over the name). Priests remove Magic and Disease, paladins Magic, Poison and Disease, druids Curse and Poison, shamans Poison and Disease, mages Curse; other classes see every debuff in the row.
+- Your own buffs and HoTs moved to the top left (was top right), so they don't meet the debuffs on the right.
+- Smaller icons, in pixels: debuffs 12 (was 16), buffs 11 (was 14), raid buffs beside the frame 12 (was 18), boss debuff 16 (was 20), big defensives 12 (was 16), role and leader icons 10 (was 12), raid markers 12 (was 14), the missing-buff mark 10 (was 12), Prayer of Mending 14 (was 20). Ready check, rez and summon icons in the middle are 40 % of the frame's height (was 60 %).
+- Icons follow the frame's height: the sizes above are for a frame 44 pixels high or more, lower frames get smaller icons (about three quarters on 34 pixel raid frames). They never grow past the size set.
+- A size, position or nudge you set yourself stays as it is. A debuff or buff row you nudged left or right keeps its old side. Sizes are on the Auras page and under Appearance > Icons.
+- Preview frames show it the same way: a debuff you can remove in the middle, one you can't in the debuff row, and the raid buffs beside the frame.
+- This release also brings 0.12.1 to 0.12.5, which were not released on their own: "Rezzing" and "Rez pending" on dead players, the "Now" settings page, and the Renew, Rejuvenation, Regrowth and Weakened Soul timer bars (see below).
+
 ## v0.12.5 (2026-12-30)
 - Rejuvenation (pink) and Regrowth (teal) timer bars, like the Renew bar: full when the spell goes on, running down to empty, in combat too. All ranks, and the Forever versions. Regrowth's bar follows its heal-over-time part.
 - Your own HoTs run along the top of the frame, other players' along the bottom. Top, from the edge down: your Renew (priests) or your Rejuvenation and Regrowth (druids), then Weakened Soul. Bottom, from the edge up: Renew, Rejuvenation and Regrowth cast by other players. A spell has the same colour in both places, and your own HoT never shows twice.

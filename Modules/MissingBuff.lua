@@ -58,7 +58,8 @@ local function Marker(btn)
 	local v = btn.visual
 	if v.missing then return v.missing end
 	local f = CreateFrame("Frame", nil, v.over)
-	f:SetSize(12, 12)
+	local px = ns.Auras.IconPx(ns.Buttons.MISSING_SIZE, (btn.khaliaLayout or ns.db.layouts.party).height)
+	f:SetSize(px, px)
 	f:SetPoint("BOTTOMRIGHT", v.health, "BOTTOMRIGHT", -2, 2)
 	local edge = f:CreateTexture(nil, "BACKGROUND")
 	edge:SetAllPoints()

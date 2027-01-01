@@ -103,6 +103,7 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 	}))
 
 	W.Header(s, "Dispel highlight", "Shows when a player has a debuff that can be removed.")
+	W.Note(s, "Icon sizes on this page are in pixels on a frame 44 pixels high or more. Lower frames get smaller icons.", T.muted)
 	local noDispel = function() local D = ns.db.auras; return not D.enabled or not D.dispel.enabled end
 	local noDispelAny = function() local D = ns.db.auras; return not D.enabled or not (D.dispel.enabled or D.dispel.icon) end
 	local noIcon = Off("dispel.icon")
@@ -112,12 +113,12 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 		disabled = noDispelAny,
 	}))
 	W.Toggle(s, Bind("auras.dispel.icon", "auras", {
-		label = "Big icon in the middle of the frame",
-		desc = "The debuff itself, large, edged in its type's colour (blue Magic, purple Curse, green Poison, brown Disease).",
+		label = "Icon in the middle of the frame",
+		desc = "The debuff you can remove, edged in its type's colour (blue Magic, purple Curse, green Poison, brown Disease). Debuffs you can't remove go in the debuff row.",
 		disabled = Off(),
 	}))
-	W.Toggle(s, Bind("auras.dispel.iconPulse", "auras", { label = "Pulse around the big icon", keywords = { "glow", "animation" }, disabled = noIcon }))
-	W.Slider(s, Bind("auras.dispel.iconSize", "auras", { label = "Big icon size", min = 14, max = 40, step = 1, disabled = noIcon }))
+	W.Toggle(s, Bind("auras.dispel.iconPulse", "auras", { label = "Pulse around the middle icon", keywords = { "glow", "animation" }, disabled = noIcon }))
+	W.Slider(s, Bind("auras.dispel.iconSize", "auras", { label = "Middle icon size", keywords = { "big icon", "size", "dispel" }, min = 8, max = 40, step = 1, disabled = noIcon }))
 	W.Toggle(s, Bind("auras.dispel.enabled", "auras", { label = "Colour the frame too", keywords = { "dispel", "highlight", "color" }, disabled = Off() }))
 	W.Dropdown(s, Bind("auras.dispel.style", "auras", {
 		label = "Frame colour style", keywords = { "how" },

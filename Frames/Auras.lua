@@ -25,16 +25,20 @@ ns.Defaults.auras = {
 	tooltips = false,          -- aura icons capture the mouse if on (blocks click-casting under them)
 	countdown = false,         -- seconds left as numbers on buff, debuff, boss and defensive icons
 
-	debuffs = { enabled = true, max = 3, size = 16, point = "BOTTOMLEFT", x = 2, y = 2, grow = "AUTO",
+	-- Icon sizes are in pixels on a frame 44 pixels high or more; lower frames get smaller icons (A.IconPx).
+	-- Debuffs you can't dispel sit at the right edge of the frame, growing left; the ones you can dispel show in the
+	-- middle (dispel.icon below), so the two never share a spot.
+	debuffs = { enabled = true, max = 3, size = 12, point = "BOTTOMRIGHT", x = -2, y = 2, grow = "AUTO",
 		onlyDispellable = false, swipe = true, stacks = true,
 		hideLong = true },  -- skip long debuffs nobody can dispel (Boosted Rest, an hour-long lockout); dispellable ones always show
-	buffs   = { enabled = true, max = 3, size = 14, point = "TOPRIGHT", x = -2, y = -2, grow = "AUTO",
+	-- buffs top left (top right before 0.12.6): the right edge is the debuffs' now, and a frame is too low for both
+	buffs   = { enabled = true, max = 3, size = 11, point = "TOPLEFT", x = 2, y = -2, grow = "AUTO",
 		source = "mine", swipe = true, stacks = true,  -- mine = my HoTs/buffs, all = raid buffs
 		hideLong = true },  -- skip buffs that last over LONG_BUFF seconds (Fortitude, Mark of the Wild): HoTs and shields stay
 	-- the long class buffs (Fortitude, Mark of the Wild...) in their own row beside the frame, from anyone; party only
 	-- unless inRaid. side = RIGHT | LEFT (outside the frame).
 	-- which: "mine" (buffs you can cast) | "all" | "pick" (the families ticked in pick); extra = more spell IDs
-	raidbuffs = { enabled = true, side = "LEFT", size = 18, max = 6, inRaid = false, which = "mine",
+	raidbuffs = { enabled = true, side = "LEFT", size = 12, max = 6, inRaid = false, which = "mine",
 		pick = { fortitude = true, spirit = true, shadow = true, wild = true, thorns = true, intellect = true,
 			might = true, wisdom = true, kings = true, light = true },
 		extra = {} },
@@ -44,11 +48,12 @@ ns.Defaults.auras = {
 	-- players. renew / rejuv / regrowth turn a spell off in both places. size = thickness in pixels on a 44 pixel
 	-- high frame (scaled with the frame's height).
 	timers = { ws = true, renew = true, rejuv = true, regrowth = true, others = true, size = 4 },
-	boss    = { enabled = true, size = 20, point = "CENTER", x = 0, y = 0 },
-	defensive = { enabled = true, size = 16, point = "LEFT", x = 2, y = 0 },
-	-- icon: a big icon of the debuff you can dispel in the middle of the frame, edged in its type's colour, pulsing
-	dispel  = { enabled = true, style = "border", onlyMine = true, thickness = 2,
-		icon = true, iconSize = 24, iconPulse = true,
+	boss    = { enabled = true, size = 16, point = "CENTER", x = 0, y = 0 },
+	defensive = { enabled = true, size = 12, point = "LEFT", x = 2, y = 0 },
+	-- icon: an icon of the debuff you can dispel in the middle of the frame, a little above the health text, edged
+	-- in its type's colour, with a soft pulse. Small enough that the name and the health stay readable.
+	dispel  = { enabled = true, style = "border", onlyMine = true, thickness = 1,
+		icon = true, iconSize = 14, iconPulse = true,
 		colors = {
 			Magic   = { 0.20, 0.60, 1.00, 1 },
 			Curse   = { 0.60, 0.00, 1.00, 1 },
@@ -117,6 +122,14 @@ function A.BigIconTypes()
 	local out = {}
 	for t in pairs(CLASS_DISPELS[class] or {}) do out[t] = true end
 	return out
+end
+
+-- Icon size in pixels for a frame this high: `size` on a frame 44 pixels high or more, smaller on lower frames
+-- (34 pixel raid frames get about three quarters). Sizes never grow past what is set.
+A.ICON_REF_HEIGHT = 44
+function A.IconPx(size, height)
+	local scale = math.min(1, (height or A.ICON_REF_HEIGHT) / A.ICON_REF_HEIGHT)
+	return math.max(4, math.floor((size or 16) * scale + 0.5))
 end
 
 -- Availability
@@ -462,18 +475,24 @@ end
 
 -- Big dispel icon: the debuff's icon with a thick edge in its dispel colour, and a soft pulse around it so it
 -- catches the eye. The colours come from the client (the debuff's type is hidden from us in combat).
+A.DISPEL_ICON_EDGE = 1   -- the edge in the debuff type's colour, in pixels
+A.DISPEL_GLOW = { 3, 0.10, 0.40 } -- the pulse: pixels beyond the icon, lowest and highest alpha
+-- Up from the middle so the health text under it stays readable.
+function A.DispelIconY(size) return math.floor(size * 0.35 + 0.5) end
+
 local function DispelIconInit(health, size, pulse)
 	return function(b)
 		b:SetSize(size, size)
 		NoMouse(b)
 		b:ClearAllPoints()
-		b:SetPoint("CENTER", health, "CENTER", 0, 0)
+		b:SetPoint("CENTER", health, "CENTER", 0, A.DispelIconY(size))
 		if b.SetFrameLevel then b:SetFrameLevel(b:GetFrameLevel() + 6) end
 		local opts = A:DispelTextureOptions(true)
 		local edge = b:CreateTexture(nil, "BACKGROUND")
 		edge:SetTexture(U.WHITE)
-		edge:SetPoint("TOPLEFT", -2, 2)
-		edge:SetPoint("BOTTOMRIGHT", 2, -2)
+		local e = A.DISPEL_ICON_EDGE
+		edge:SetPoint("TOPLEFT", -e, e)
+		edge:SetPoint("BOTTOMRIGHT", e, -e)
 		local icon = b:CreateTexture(nil, "ARTWORK")
 		icon:SetAllPoints()
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -483,8 +502,9 @@ local function DispelIconInit(health, size, pulse)
 		if pulse then pcall(function()
 			-- the glow lives on its own frame so its alpha can be animated
 			local holder = CreateFrame("Frame", nil, b)
-			holder:SetPoint("TOPLEFT", -6, 6)
-			holder:SetPoint("BOTTOMRIGHT", 6, -6)
+			local G = A.DISPEL_GLOW
+			holder:SetPoint("TOPLEFT", -G[1], G[1])
+			holder:SetPoint("BOTTOMRIGHT", G[1], -G[1])
 			holder:SetFrameLevel(math.max(0, b:GetFrameLevel() - 1))
 			local glow = holder:CreateTexture(nil, "BACKGROUND")
 			glow:SetTexture(U.WHITE)
@@ -493,11 +513,11 @@ local function DispelIconInit(health, size, pulse)
 			local ag = holder:CreateAnimationGroup()
 			ag:SetLooping("BOUNCE")
 			local a = ag:CreateAnimation("Alpha")
-			a:SetFromAlpha(0.15)
-			a:SetToAlpha(0.65)
+			a:SetFromAlpha(G[2])
+			a:SetToAlpha(G[3])
 			a:SetDuration(0.6)
 			a:SetSmoothing("IN_OUT")
-			holder:SetAlpha(0.15)
+			holder:SetAlpha(G[2])
 			ag:Play()
 		end) end
 	end
@@ -850,6 +870,8 @@ function A:BuildContainers(btn)
 	local set = {}
 	local v = btn.visual
 	local lists = A.ListSets(D.lists)
+	local h = (btn.khaliaLayout or ns.db.layouts.party).height
+	local function px(size) return A.IconPx(size, h) end
 	-- Hidden spells are skipped everywhere (boss slot, dispel highlight, defensives too).
 	local function hidden(extra)
 		if not lists.hide then return extra end
@@ -869,7 +891,7 @@ function A:BuildContainers(btn)
 		local mine = A.BigIconTypes()
 		local rowTyped = {}
 		for t in pairs(typed) do if not mine[t] then rowTyped[t] = true end end
-		local init = DebuffInit(cfg.size, cfg.swipe, cfg.stacks, D.countdown)
+		local init = DebuffInit(px(cfg.size), cfg.swipe, cfg.stacks, D.countdown)
 		local extra
 		if cfg.hideLong then extra = { excludeDispelTypes = typed, maxDuration = LONG_DEBUFF }
 		elseif next(mine) then extra = { excludeDispelTypes = mine } end
@@ -895,7 +917,7 @@ function A:BuildContainers(btn)
 		if left then c:SetPoint("TOPRIGHT", btn, "TOPLEFT", -2, 0) else c:SetPoint("TOPLEFT", btn, "TOPRIGHT", 2, 0) end
 		ConfigureFlow(c, left and "TOPRIGHT" or "TOPLEFT", left and "LEFT" or "RIGHT")
 		-- sorted by name: the same buff sits in the same column on every frame, and nothing shifts as timers run
-		AddGroup(c, "raidbuffs", "HELPFUL", cfg.max, RaidBuffInit(cfg.size),
+		AddGroup(c, "raidbuffs", "HELPFUL", cfg.max, RaidBuffInit(px(cfg.size)),
 			AuraContainerSortMethod.NameOnly or AuraContainerSortMethod.Default,
 			hidden({ includeSpellIDs = rbSet }), 1)
 		c:SetShown(A.RaidBuffsShown())
@@ -927,7 +949,7 @@ function A:BuildContainers(btn)
 			for id in pairs(iconIds) do skip[id] = true end
 			own = { show = lists.show, hide = lists.hide, skip = skip }
 		end
-		set[#set + 1] = AddGroupContainer(btn, "buffs", filter, cfg, IconInit(cfg.size, cfg.swipe, cfg.stacks, D.countdown),
+		set[#set + 1] = AddGroupContainer(btn, "buffs", filter, cfg, IconInit(px(cfg.size), cfg.swipe, cfg.stacks, D.countdown),
 			AuraContainerSortMethod.ExpirationOnly, own, "HELPFUL", cfg.hideLong and { maxDuration = LONG_BUFF } or nil)
 	end
 
@@ -945,7 +967,7 @@ function A:BuildContainers(btn)
 	if D.dispel.icon then
 		local filter = D.dispel.onlyMine and "HARMFUL|RAID" or "HARMFUL|RAID_PLAYER_DISPELLABLE"
 		slots:AddAuraSlot("dispelIcon", filter, {
-			initializeFrame = DispelIconInit(v.health, D.dispel.iconSize or 24, D.dispel.iconPulse ~= false),
+			initializeFrame = DispelIconInit(v.health, px(D.dispel.iconSize or 14), D.dispel.iconPulse ~= false),
 			candidateFilters = hidden(),
 			sortMethod = AuraContainerSortMethod.UnitFrameDebuff,
 		})
@@ -958,7 +980,7 @@ function A:BuildContainers(btn)
 			candidateFilters = hidden({ isBossOrRoleAura = true }),
 			sortMethod = AuraContainerSortMethod.UnitFrameDebuff,
 			initializeFrame = function(b)
-				IconInit(cfg.size, true, true, D.countdown)(b)
+				IconInit(px(cfg.size), true, true, D.countdown)(b)
 				b:ClearAllPoints()
 				b:SetPoint(cfg.point, A.IconAnchor(v, cfg.point), cfg.point, cfg.x, cfg.y)
 			end,
@@ -974,7 +996,7 @@ function A:BuildContainers(btn)
 			sortMethod = AuraContainerSortMethod.BigDefensive,
 			candidateFilters = { includeSpellIDs = ids },
 			initializeFrame = function(b)
-				IconInit(cfg.size, true, false, D.countdown)(b)
+				IconInit(px(cfg.size), true, false, D.countdown)(b)
 				b:ClearAllPoints()
 				b:SetPoint(cfg.point, A.IconAnchor(v, cfg.point), cfg.point, cfg.x, cfg.y)
 			end,
@@ -1029,7 +1051,7 @@ function A:BuildContainers(btn)
 		if ind.enabled ~= false and ind.spells and #ind.spells > 0 then
 			local ids = {}
 			for _, id in ipairs(ind.spells) do ids[id] = true end
-			local init = ind.style == "icon" and IconInit(ind.size, ind.swipe, true) or SquareInit(ind.size, ind.color, ind.swipe)
+			local init = ind.style == "icon" and IconInit(px(ind.size), ind.swipe, true) or SquareInit(px(ind.size), ind.color, ind.swipe)
 			-- harmful = a debuff marker (Weakened Soul, Forbearance); it shows only if the game lets addons pick it by ID
 			local filter = ind.harmful and "HARMFUL" or ind.mine and "HELPFUL|PLAYER" or "HELPFUL"
 			slots:AddAuraSlot("ind" .. i, filter, {
@@ -1067,18 +1089,25 @@ local function DisableSet(set)
 	end
 end
 
+-- Settings or the frame's height changed since this button's containers were built.
+function A:Stale(btn)
+	return btn.auraRev ~= self.rev or btn.auraH ~= (btn.khaliaLayout or ns.db.layouts.party).height
+end
+
 -- (Re)build this button's containers if settings changed. Out of combat only.
 function A:Layout(btn)
 	self:LayoutTimers(btn) -- plain frames: fine in combat, and for preview buttons
 	if btn.fake then return end
-	if btn.auraRev == self.rev then return end
+	-- icon sizes follow the frame's height: a new height builds the containers again (out of combat)
+	local h = (btn.khaliaLayout or ns.db.layouts.party).height
+	if btn.auraRev == self.rev and btn.auraH == h then return end
 	if InCombatLockdown() then return end
 	-- Built lazily: only buttons that actually show a player get containers.
 	if not btn.unit and not btn.auraContainers[1] then return end
 	if not ns.db.auras.enabled or not self:Available() then
 		DisableSet(btn.auraContainers)
 		btn.auraContainers = {}
-		btn.auraRev = self.rev
+		btn.auraRev, btn.auraH = self.rev, h
 		return
 	end
 	DisableSet(btn.auraContainers)
@@ -1089,7 +1118,7 @@ function A:Layout(btn)
 		set = {}
 	end
 	btn.auraContainers = set
-	btn.auraRev = self.rev
+	btn.auraRev, btn.auraH = self.rev, h
 	self:SetUnit(btn, btn.unit)
 end
 
@@ -1108,7 +1137,7 @@ end
 
 function A:Update(btn)
 	if btn.fake then return end
-	if btn.auraRev ~= self.rev and btn.unit and not InCombatLockdown() then
+	if btn.unit and self:Stale(btn) and not InCombatLockdown() then
 		self:Layout(btn) -- also sets the unit
 		btn.auraUnit = btn.unit
 		return
@@ -1141,7 +1170,7 @@ end)
 ns:RegisterEvent("PLAYER_REGEN_ENABLED", function()
 	if not ns.Buttons then return end
 	for _, btn in ipairs(ns.Buttons.all) do
-		if btn.unit and btn.auraRev ~= A.rev then A:Layout(btn) end
+		if btn.unit and A:Stale(btn) then A:Layout(btn) end
 	end
 end)
 
@@ -1224,6 +1253,7 @@ A.PRESETS = {
 -- the top-right corner with the charges left on it. Every priest gets it once (A:AddMending at login); it can be
 -- moved, resized or removed like any spell indicator, and it isn't added again.
 A.MENDING_IDS = { 401859, 1240826, 1240827, 41637, 401863, 401877, 401880, 401882, 1240848, 1240849 }
+A.MENDING_SIZE = 14 -- was 20 before 0.12.6 (Database.lua migration 9)
 function A:AddMending()
 	local D = ns.db and ns.db.auras
 	if not D or D.mendingAdded then return false end
@@ -1235,7 +1265,7 @@ function A:AddMending()
 	end
 	local ids = {}
 	for i, id in ipairs(self.MENDING_IDS) do ids[i] = id end
-	self:AddIndicator("Prayer of Mending", ids, { point = "TOPRIGHT", x = -1, y = -1, size = 20, style = "icon", swipe = true })
+	self:AddIndicator("Prayer of Mending", ids, { point = "TOPRIGHT", x = -1, y = -1, size = A.MENDING_SIZE, style = "icon", swipe = true })
 	return true
 end
 

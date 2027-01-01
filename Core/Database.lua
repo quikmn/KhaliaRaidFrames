@@ -16,7 +16,7 @@ local U = ns.Util
 local DB = {}
 ns.Database = DB
 
-local SCHEMA = 8
+local SCHEMA = 9
 DB.DEFAULT_PROFILE = "Default"
 DB.SCHEMA = SCHEMA
 
@@ -78,6 +78,26 @@ local MIGRATIONS = {
 			if t and t.renewSource ~= nil then
 				if t.renewSource == "any" then t.others = true end
 				t.renewSource = nil
+			end
+		end
+	end,
+	[9] = function(sv)
+		-- 0.12.6: smaller icons; debuffs moved from the bottom left to the bottom right of the frame and buffs from the
+		-- top right to the top left. Sizes set by hand are stored and stay. A row nudged left or right under its old
+		-- position keeps that position (the nudge was measured from the old side). The Prayer of Mending icon Khalia added at 20 pixels goes to 14.
+		for _, p in pairs(sv.profiles or {}) do
+			local au = type(p) == "table" and type(p.auras) == "table" and p.auras
+			if au then
+				local d = au.debuffs
+				if type(d) == "table" and d.point == nil and d.x ~= nil then d.point = "BOTTOMLEFT" end
+				local b = au.buffs
+				if type(b) == "table" and b.point == nil and b.x ~= nil then b.point = "TOPRIGHT" end
+				for _, ind in ipairs(type(au.indicators) == "table" and au.indicators or {}) do
+					if type(ind) == "table" and type(ind.name) == "string" and ind.name:lower() == "prayer of mending"
+						and ind.size == 20 then
+						ind.size = 14
+					end
+				end
 			end
 		end
 	end,

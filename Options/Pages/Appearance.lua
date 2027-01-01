@@ -175,6 +175,7 @@ O:RegisterPage("appearance", "Appearance", nil, function(s)
 	W.Toggle(s, Bind("appearance.raidIcon", "appearance", { label = "Raid marker (skull, cross, ...)" }))
 	W.Dropdown(s, Bind("appearance.raidIconPoint", "appearance", { label = "Raid marker position", items = POINT_ITEMS, disabled = noMarker }))
 	W.Slider(s, Bind("appearance.raidIconSize", "appearance", { label = "Raid marker size", min = 8, max = 32, step = 1, disabled = noMarker }))
+	W.Note(s, "Sizes in pixels on a frame 44 pixels high or more. Lower frames get smaller icons. Aura icon sizes are on the Auras page.", ns.Theme.muted)
 	W.Toggle(s, Bind("appearance.readyCheck", "appearance", { label = "Ready check icons" }))
 	W.Toggle(s, Bind("appearance.summonIcon", "appearance", { label = "Incoming summon icon" }))
 	W.Toggle(s, Bind("appearance.rezStatus", "appearance", { label = "Resurrection being cast (Rezzing)", keywords = { "rez", "res", "resurrect", "dead" },

@@ -108,9 +108,10 @@ ns.Defaults = {
 		lowHealth = false,             -- missing health turns red below lowHealthThreshold %
 		lowHealthThreshold = 30,
 
-		roleIcon = true,  roleIconSize = 12, roleIconPoint = "TOPLEFT",
+		-- icon sizes in pixels on a frame 44 pixels high or more; lower frames get smaller icons (Auras.IconPx)
+		roleIcon = true,  roleIconSize = 10, roleIconPoint = "TOPLEFT",
 		leaderIcon = true,
-		raidIcon = true,  raidIconSize = 14, raidIconPoint = "TOP",
+		raidIcon = true,  raidIconSize = 12, raidIconPoint = "TOP",
 		readyCheck = true,
 		summonIcon = true,
 		rezStatus = true,              -- "Rezzing" and the rez icon on a dead player while a resurrection is cast on them
