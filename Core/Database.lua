@@ -16,7 +16,7 @@ local U = ns.Util
 local DB = {}
 ns.Database = DB
 
-local SCHEMA = 9
+local SCHEMA = 10
 DB.DEFAULT_PROFILE = "Default"
 DB.SCHEMA = SCHEMA
 
@@ -99,6 +99,14 @@ local MIGRATIONS = {
 					end
 				end
 			end
+		end
+	end,
+	[10] = function(sv)
+		-- 0.12.7: the middle dispel icon is 7 pixels (24 until 0.12.5, 14 in 0.12.6). A profile holding one of those
+		-- old defaults takes the new one; any other size was set by hand and stays.
+		for _, p in pairs(sv.profiles or {}) do
+			local d = type(p) == "table" and type(p.auras) == "table" and type(p.auras.dispel) == "table" and p.auras.dispel
+			if d and (d.iconSize == 24 or d.iconSize == 14) then d.iconSize = nil end
 		end
 	end,
 }

@@ -1,5 +1,9 @@
 # Khalia Raid Frames
 
+## v0.12.7 (2027-01-01)
+- The icon in the middle of the frame for a debuff you can remove is 7 pixels (was 14 in 0.12.6, 24 before), with the same thin edge in its type's colour and the soft pulse. The frame's coloured border (1 pixel) is what tells you at a glance who needs a dispel; the small icon shows which debuff it is. On frames lower than 44 pixels it shrinks with the frame, to 6 pixels at the least.
+- A profile still at 24 or 14 takes the new size. Any other size you set stays. The setting: Auras > Dispel highlight > Middle icon size (now from 6 pixels).
+
 ## v0.12.6 (2027-01-01)
 - The debuff you can remove shows as a small icon in the middle of the frame: 14 pixels (was 24), with a 1 pixel edge in its type's colour (was 2) and a fainter, tighter pulse. It sits a little above the health text, so the name and the health stay readable. The frame's dispel border is 1 pixel (was 2).
 - Debuffs you can't remove (your class can't dispel that type) go in the debuff row at the bottom right of the frame, growing to the left (was bottom left, over the name). Priests remove Magic and Disease, paladins Magic, Poison and Disease, druids Curse and Poison, shamans Poison and Disease, mages Curse; other classes see every debuff in the row.

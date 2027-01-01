@@ -252,7 +252,7 @@ local function Render(btn)
 	local big = v.fakeDispelIcon
 	if D.enabled and D.dispel.icon and canDispel and alive then
 		local col = D.dispel.colors[d.dispel] or { 1, 1, 1, 1 }
-		local size = Au.IconPx(D.dispel.iconSize or 14, h)
+		local size = Au.DispelIconPx(D.dispel.iconSize, h)
 		big:SetSize(size, size)
 		big:ClearAllPoints()
 		big:SetPoint("CENTER", v.health, "CENTER", 0, Au.DispelIconY(size))

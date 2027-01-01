@@ -118,7 +118,7 @@ O:RegisterPage("auras", "Auras", nil, function(s)
 		disabled = Off(),
 	}))
 	W.Toggle(s, Bind("auras.dispel.iconPulse", "auras", { label = "Pulse around the middle icon", keywords = { "glow", "animation" }, disabled = noIcon }))
-	W.Slider(s, Bind("auras.dispel.iconSize", "auras", { label = "Middle icon size", keywords = { "big icon", "size", "dispel" }, min = 8, max = 40, step = 1, disabled = noIcon }))
+	W.Slider(s, Bind("auras.dispel.iconSize", "auras", { label = "Middle icon size", keywords = { "big icon", "size", "dispel" }, min = 6, max = 40, step = 1, disabled = noIcon }))
 	W.Toggle(s, Bind("auras.dispel.enabled", "auras", { label = "Colour the frame too", keywords = { "dispel", "highlight", "color" }, disabled = Off() }))
 	W.Dropdown(s, Bind("auras.dispel.style", "auras", {
 		label = "Frame colour style", keywords = { "how" },

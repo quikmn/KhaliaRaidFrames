@@ -3221,7 +3221,7 @@ step("icons: smaller defaults that follow the frame's height; dispellable debuff
 	check(A.IconPx(12, 48) == 12 and A.IconPx(12, 44) == 12 and A.IconPx(12, 34) == 9 and A.IconPx(10, 20) == 5,
 		"IconPx: " .. A.IconPx(12, 34) .. " / " .. A.IconPx(10, 20))
 	local D = ns.Defaults.auras
-	check(D.dispel.iconSize == 14 and D.dispel.thickness == 1 and D.debuffs.size == 12 and D.buffs.size == 11
+	check(D.dispel.iconSize == 7 and D.dispel.thickness == 1 and D.debuffs.size == 12 and D.buffs.size == 11
 		and D.raidbuffs.size == 12 and D.debuffs.point == "BOTTOMRIGHT" and D.debuffs.x == -2
 		and D.buffs.point == "TOPLEFT" and D.buffs.x == 2, "defaults")
 	AsClass("PRIEST")
@@ -3229,13 +3229,13 @@ step("icons: smaller defaults that follow the frame's height; dispellable debuff
 	local oldH = L.height
 	local btn = ButtonFor("party1")
 	local icon = TimerSlot(btn, "dispelIcon")
-	check(icon and icon:GetWidth() == A.IconPx(14, L.height), "middle icon " .. tostring(icon and icon:GetWidth()))
+	check(icon and icon:GetWidth() == A.DispelIconPx(7, L.height) and icon:GetWidth() == 7, "middle icon " .. tostring(icon and icon:GetWidth()))
 	-- a lower frame builds its icons again, smaller
 	L.height = 34
 	ns:ApplySettingsNow("layout")
 	MOCK.RunTimers()
 	icon = TimerSlot(btn, "dispelIcon")
-	check(icon and icon:GetWidth() == 11, "middle icon at 34 px: " .. tostring(icon and icon:GetWidth()))
+	check(icon and icon:GetWidth() == 6, "middle icon at 34 px (floor 6): " .. tostring(icon and icon:GetWidth()))
 	check(btn.visual.role:GetWidth() == A.IconPx(10, 34), "role icon " .. btn.visual.role:GetWidth())
 	L.height = oldH
 	ns:ApplySettingsNow("layout")
@@ -3259,9 +3259,12 @@ step("icons: settings saved before 0.12.6 upgrade", function()
 	local sv = { schema = 8, profiles = {
 		A = { auras = { debuffs = { x = 5 }, buffs = { x = -4 }, indicators = { { name = "Prayer of Mending", size = 20, spells = { 1 } } } } },
 		B = { auras = { debuffs = { y = -2, size = 18 }, indicators = { { name = "Prayer of Mending", size = 24, spells = { 1 } } } } },
-		C = {} }, chars = {} }
+		C = { auras = { dispel = { iconSize = 24 } } }, E = { auras = { dispel = { iconSize = 14 } } },
+		F = { auras = { dispel = { iconSize = 10 } } } }, chars = {} }
 	ns.Database:Migrate(sv)
 	check(sv.schema == ns.Database.SCHEMA, "schema not bumped")
+	check(sv.profiles.C.auras.dispel.iconSize == nil and sv.profiles.E.auras.dispel.iconSize == nil
+		and sv.profiles.F.auras.dispel.iconSize == 10, "middle icon size migration")
 	local a, b = sv.profiles.A.auras, sv.profiles.B.auras
 	check(a.debuffs.point == "BOTTOMLEFT" and a.debuffs.x == 5, "a nudged debuff row lost its side")
 	check(a.buffs.point == "TOPRIGHT" and a.buffs.x == -4, "a nudged buff row lost its side")

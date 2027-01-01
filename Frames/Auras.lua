@@ -53,7 +53,7 @@ ns.Defaults.auras = {
 	-- icon: an icon of the debuff you can dispel in the middle of the frame, a little above the health text, edged
 	-- in its type's colour, with a soft pulse. Small enough that the name and the health stay readable.
 	dispel  = { enabled = true, style = "border", onlyMine = true, thickness = 1,
-		icon = true, iconSize = 14, iconPulse = true,
+		icon = true, iconSize = 7, iconPulse = true,
 		colors = {
 			Magic   = { 0.20, 0.60, 1.00, 1 },
 			Curse   = { 0.60, 0.00, 1.00, 1 },
@@ -477,6 +477,10 @@ end
 -- catches the eye. The colours come from the client (the debuff's type is hidden from us in combat).
 A.DISPEL_ICON_EDGE = 1   -- the edge in the debuff type's colour, in pixels
 A.DISPEL_GLOW = { 3, 0.10, 0.40 } -- the pulse: pixels beyond the icon, lowest and highest alpha
+A.DISPEL_ICON_MIN = 6    -- the middle icon never gets smaller than this on low frames
+function A.DispelIconPx(size, height)
+	return math.max(A.DISPEL_ICON_MIN, A.IconPx(size or 7, height))
+end
 -- Up from the middle so the health text under it stays readable.
 function A.DispelIconY(size) return math.floor(size * 0.35 + 0.5) end
 
@@ -967,7 +971,7 @@ function A:BuildContainers(btn)
 	if D.dispel.icon then
 		local filter = D.dispel.onlyMine and "HARMFUL|RAID" or "HARMFUL|RAID_PLAYER_DISPELLABLE"
 		slots:AddAuraSlot("dispelIcon", filter, {
-			initializeFrame = DispelIconInit(v.health, px(D.dispel.iconSize or 14), D.dispel.iconPulse ~= false),
+			initializeFrame = DispelIconInit(v.health, A.DispelIconPx(D.dispel.iconSize, h), D.dispel.iconPulse ~= false),
 			candidateFilters = hidden(),
 			sortMethod = AuraContainerSortMethod.UnitFrameDebuff,
 		})
